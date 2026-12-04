@@ -34,6 +34,7 @@ fun AloCardNavHost(
     launchGroupId: Long = -1L,
     launchPeriodicBillId: Long = -1L,
     launchAmountEntry: Boolean = false,
+    launchPeriodicAmountEntry: Boolean = false,
     navController: NavHostController = rememberNavController(),
 ) {
     val backStackEntry = navController.currentBackStackEntryAsState()
@@ -146,6 +147,7 @@ fun AloCardNavHost(
                 val billId = entry.arguments?.getLong("billId") ?: -1L
                 com.alosir.card.ui.screen.periodic.PeriodicDetailScreen(
                     billId = billId,
+                    openAmountEntry = launchPeriodicAmountEntry,
                     onBack = { navController.popBackStack() },
                     onEdit = { id, isLoan ->
                         // 编辑基础信息：贷款与周期账各有表单

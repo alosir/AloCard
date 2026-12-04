@@ -190,9 +190,9 @@ private fun LoanBaseStep(ui: LoanFormUiState, viewModel: LoanFormViewModel, onPi
         if (!ui.isEditing) {
             Section {
                 SectionTitle("还款计划")
-                FilledButton(text = "逐条录入", onClick = viewModel::goPlan)
+                FilledButton(text = "逐条录入", onClick = viewModel::goPlan, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(10.dp))
-                TonalButton(text = "批量导入（AI 识别截图）", onClick = viewModel::goImport)
+                TonalButton(text = "批量导入（AI 识别截图）", onClick = viewModel::goImport, modifier = Modifier.fillMaxWidth())
                 HintText("已有还款计划截图？用「批量导入」一键识别", Modifier.padding(top = 8.dp))
             }
         } else {
@@ -209,42 +209,116 @@ private fun LoanBaseStep(ui: LoanFormUiState, viewModel: LoanFormViewModel, onPi
 
 @Composable
 private fun LoanPlanStep(ui: LoanFormUiState, viewModel: LoanFormViewModel) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
-        Section {
-            SectionTitle("还款计划（共 ${ui.periodCountText} 期，已录入 ${ui.planRows.size} 行）")
-            ui.planRows.forEachIndexed { index, row ->
-                PlanRowEditor(
-                    row = row,
-                    onChange = { viewModel.onPlanRowChange(index, it) },
-                    onRemove = if (ui.planRows.size > 1) ({ viewModel.removePlanRow(index) }) else null,
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-            TonalButton(text = "＋ 添加一行", onClick = viewModel::addPlanRow)
-            ui.planError?.let {
-                HintText(it, Modifier.padding(top = 8.dp), color = AloCardTheme.colors.overdue)
-            }
-            HintText("出账日可留空；金额需大于 0。日期格式 YYYY-MM-DD。", Modifier.padding(top = 8.dp))
+    val periodCount = ui.periodCountText.trim().toIntOrNull() ?: 0
+    var dateTarget by remember { mutableStateOf<Pair<Int, Boolean>?>(null) } // (行 index, 是否还款日)
+    var amountTarget by remember { mutableStateOf<Int?>(null) }
+
+    androidx.compose.foundation.lazy.LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+    ) {
+        item {
+            Text(
+                "还款计划（共 $periodCount 期，已录入 ${ui.planRows.size} 行）",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
         }
-        Spacer(Modifier.height(12.dp))
+        items(ui.planRows.size, key = { ui.planRows[it].periodNo }) { index ->
+            val row = ui.planRows[index]
+            PlanRowCard(
+                row = row,
+                onPickDue = { dateTarget = index to true },
+                onPickBilling = { dateTarget = index to false },
+                onPickAmount = { amountTarget = index },
+                onRemove = if (ui.planRows.size > 1) ({ viewModel.removePlanRow(index) }) else null,
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+        item {
+            if (ui.planRows.size < periodCount) {
+                TonalButton(
+                    text = "＋ 添加一行",
+                    onClick = viewModel::addPlanRow,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            ui.planError?.let {
+                HintText(it, Modifier.padding(top = 4.dp), color = AloCardTheme.colors.overdue)
+            }
+            HintText("还款日点选日期；出账日可留空；金额用内置键盘输入。", Modifier.padding(top = 8.dp))
+        }
+    }
+
+    // 日期浮窗
+    dateTarget?.let { (index, isDue) ->
+        if (index < ui.planRows.size) {
+            val row = ui.planRows[index]
+            com.alosir.card.ui.common.DatePickerSheet(
+                title = "第 ${row.periodNo} 期 · " + if (isDue) "还款日" else "出账日",
+                initial = runCatching {
+                    java.time.LocalDate.parse(if (isDue) row.dueText else row.billingText)
+                }.getOrNull(),
+                allowClear = !isDue,
+                onPick = { picked ->
+                    if (isDue) {
+                        viewModel.onPlanRowChange(index, row.copy(dueText = picked?.toString() ?: ""))
+                    } else {
+                        viewModel.onPlanRowChange(index, row.copy(billingText = picked?.toString() ?: ""))
+                    }
+                    dateTarget = null
+                },
+                onDismiss = { dateTarget = null },
+            )
+        } else {
+            dateTarget = null
+        }
+    }
+    // 金额键盘浮窗
+    amountTarget?.let { index ->
+        if (index < ui.planRows.size) {
+            val row = ui.planRows[index]
+            com.alosir.card.ui.common.AmountPadSheet(
+                title = "第 ${row.periodNo} 期 · 金额",
+                initial = row.amountText,
+                onDone = { text ->
+                    viewModel.onPlanRowChange(index, row.copy(amountText = text))
+                    amountTarget = null
+                },
+                onDismiss = { amountTarget = null },
+            )
+        } else {
+            amountTarget = null
+        }
     }
 }
 
+/** 每期一张白底卡片（v0.3.1 修复轮 8：输入区在灰底上不可见 → 改纸感白卡） */
 @Composable
-private fun PlanRowEditor(row: PlanRow, onChange: (PlanRow) -> Unit, onRemove: (() -> Unit)?) {
+private fun PlanRowCard(
+    row: PlanRow,
+    onPickDue: () -> Unit,
+    onPickBilling: () -> Unit,
+    onPickAmount: () -> Unit,
+    onRemove: (() -> Unit)?,
+) {
+    val colors = AloCardTheme.colors
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(AloCardTheme.colors.paperSunken)
-            .padding(10.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.paperRaised)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "第 ${row.periodNo} 期",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = AloCardTheme.colors.goldText,
+                color = colors.goldText,
             )
             Spacer(Modifier.weight(1f))
             if (onRemove != null) {
@@ -256,33 +330,61 @@ private fun PlanRowEditor(row: PlanRow, onChange: (PlanRow) -> Unit, onRemove: (
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f)) {
-                FilledField(
-                    value = row.dueText,
-                    onValueChange = { onChange(row.copy(dueText = it)) },
+                PickerField(
                     label = "还款日",
-                    placeholder = "2026-02-03",
+                    value = row.dueText,
+                    placeholder = "点选日期",
+                    onClick = onPickDue,
                 )
             }
             Box(Modifier.weight(1f)) {
-                FilledField(
-                    value = row.billingText,
-                    onValueChange = { onChange(row.copy(billingText = it)) },
+                PickerField(
                     label = "出账日（可空）",
-                    placeholder = "2026-01-15",
+                    value = row.billingText,
+                    placeholder = "点选日期",
+                    onClick = onPickBilling,
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
-        FilledField(
-            value = row.amountText,
-            onValueChange = { onChange(row.copy(amountText = it)) },
+        Spacer(Modifier.height(8.dp))
+        PickerField(
             label = "金额（元）",
-            placeholder = "0.00",
-            numeric = true,
+            value = row.amountText,
+            placeholder = "点按输入金额",
+            onClick = onPickAmount,
         )
+    }
+}
+
+/** 只读选择框：外观与 FilledField 一致，点击唤起浮窗（日历 / 数字键盘） */
+@Composable
+private fun PickerField(label: String, value: String, placeholder: String, onClick: () -> Unit) {
+    val colors = AloCardTheme.colors
+    Column {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.paperSunken)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+        ) {
+            Text(
+                value.ifEmpty { placeholder },
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (value.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 
@@ -294,7 +396,32 @@ private fun LoanImportStep(ui: LoanFormUiState, viewModel: LoanFormViewModel) {
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
         Section {
-            SectionTitle("第一步：复制识别指令")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "第一步：复制识别指令",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(AloCardTheme.colors.gold)
+                        .clickable {
+                            clipboard.setText(AnnotatedString(IMPORT_PLAN_PROMPT))
+                            Toast.makeText(context, "已复制，去 AI 工具粘贴并附上截图", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        "复制",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = AloCardTheme.colors.onGold,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -309,24 +436,6 @@ private fun LoanImportStep(ui: LoanFormUiState, viewModel: LoanFormViewModel) {
                     fontFamily = FontFamily.Monospace,
                     lineHeight = 16.sp,
                 )
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(AloCardTheme.colors.gold)
-                        .clickable {
-                            clipboard.setText(AnnotatedString(IMPORT_PLAN_PROMPT))
-                            Toast.makeText(context, "已复制，去 AI 工具粘贴并附上截图", Toast.LENGTH_SHORT).show()
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        "复制",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = AloCardTheme.colors.onGold,
-                    )
-                }
             }
             HintText(
                 "把指令和还款计划截图一起发给你常用的 AI（豆包 / Kimi / DeepSeek 等）。它会先反问你几个问题（比如某个日期是出账日还是还款日、缺失期的金额），请如实回答；它确认无误后会输出最终 JSON。",
@@ -336,12 +445,6 @@ private fun LoanImportStep(ui: LoanFormUiState, viewModel: LoanFormViewModel) {
         Section {
             SectionTitle("第二步：粘贴 AI 最终输出的 JSON")
             Column {
-                Text(
-                    "AI 输出",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
                 androidx.compose.material3.OutlinedTextField(
                     value = ui.pasteText,
                     onValueChange = viewModel::onPasteChange,
@@ -367,7 +470,12 @@ private fun LoanImportStep(ui: LoanFormUiState, viewModel: LoanFormViewModel) {
                 HintText("没有识别到有效内容，请检查是否完整粘贴", Modifier.padding(top = 6.dp), color = AloCardTheme.colors.overdue)
             }
             Spacer(Modifier.height(10.dp))
-            FilledButton(text = "解析", onClick = viewModel::parse, enabled = ui.pasteText.isNotBlank())
+            FilledButton(
+                text = "解析",
+                onClick = viewModel::parse,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = ui.pasteText.isNotBlank(),
+            )
             HintText("识别全程在本机完成，不会上传任何内容", Modifier.padding(top = 8.dp))
         }
         Spacer(Modifier.height(12.dp))

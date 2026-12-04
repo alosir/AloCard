@@ -115,15 +115,14 @@ class LoanFormViewModel @Inject constructor(
         return nameError == null && countError == null && totalError == null
     }
 
-    /** 第一步 → 逐条录入 */
+    /** 第一步 → 逐条录入：按上一步填写的期数直接生成对应数量的行（v0.3.1 修复轮 8） */
     fun goPlan() {
         if (!validateBase()) return
         _ui.update { s ->
             val count = s.periodCountText.trim().toIntOrNull() ?: 0
-            val initial = maxOf(minOf(count, 12), 3)
             s.copy(
                 step = LoanStep.PLAN,
-                planRows = if (s.planRows.isEmpty()) (1..initial).map { PlanRow(it) } else s.planRows,
+                planRows = if (s.planRows.isEmpty()) (1..count).map { PlanRow(it) } else s.planRows,
             )
         }
     }
@@ -142,8 +141,13 @@ class LoanFormViewModel @Inject constructor(
         s.copy(planRows = s.planRows.mapIndexed { i, r -> if (i == index) row else r }, planError = null)
     }
 
+    /** 删除后补加：填补 1..期数 中最小的缺号，最多补到期数上限 */
     fun addPlanRow() = _ui.update { s ->
-        s.copy(planRows = s.planRows + PlanRow((s.planRows.maxOfOrNull { it.periodNo } ?: 0) + 1))
+        val count = s.periodCountText.trim().toIntOrNull() ?: return@update s
+        if (s.planRows.size >= count) return@update s
+        val existing = s.planRows.map { it.periodNo }.toSet()
+        val missing = (1..count).firstOrNull { it !in existing } ?: return@update s
+        s.copy(planRows = (s.planRows + PlanRow(missing)).sortedBy { it.periodNo })
     }
 
     fun removePlanRow(index: Int) = _ui.update { s ->

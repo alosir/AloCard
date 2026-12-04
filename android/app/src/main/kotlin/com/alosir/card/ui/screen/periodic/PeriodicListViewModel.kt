@@ -3,20 +3,22 @@ package com.alosir.card.ui.screen.periodic
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.alosir.card.domain.DateEngine
+import com.alosir.card.domain.PeriodicBillStatus
+import com.alosir.card.domain.PeriodicViewState
 import com.alosir.card.domain.model.PeriodicBillDetail
 import com.alosir.card.domain.repository.PeriodicBillRepository
+import com.alosir.card.domain.util.Money
 import com.alosir.card.ui.components.BillState
 import com.alosir.card.ui.components.DueState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
-/** 周期账列表行 */
+/** 周期账列表行（展示字段已按信用卡账单同构口径推导，见 PeriodicBillStatus） */
 data class PeriodicRow(
     val billId: Long,
     val name: String,
@@ -25,27 +27,33 @@ data class PeriodicRow(
     val orgName: String?,
     val logoKey: String?,
     val orgGlyph: String,
-    /** 副标题：贷款「机构 · 第 N/M 期」；周期「每月 1 日出账 · 每月 5 日还款」 */
+    /** 副标题：贷款「机构 · 已还 N/M 期」；周期「每月 1 日出账」 */
     val subLabel: String,
-    /** 右侧金额（下一期待还）；待录入/无待还为 null */
-    val amountCents: Long?,
+    /** 左侧大文字：金额 / 待录入 / 本期已还清 / 未出账 / 全部还清 / 已结束 */
+    val leftMain: String,
+    /** 大文字下小标签（剩余待还），可空 */
+    val leftSub: String,
+    /** 右侧一行文案：还款日（X天后）/ 下期出账日 / 状态说明 */
+    val rightText: String,
+    val state: PeriodicViewState,
     val billState: BillState,
     val dueState: DueState,
-    /** 状态文案：待还 N 天后 / 今天还款 / 已逾期 N 天 / 待录入 / 全部还清 / 已结束 / 待出账 */
-    val statusText: String,
-    /** 右下：「11/20 还款」 */
-    val dueSubText: String,
     val archived: Boolean,
-    val overdueDays: Int,
-    /** 最近一个未还期的还款日（排序用；无待还期为 null） */
+    /** 「待还 X 个」计数口径 */
+    val countsAsDue: Boolean,
+    /** 排序：最近一个未还期还款日 */
     val nextDueDate: LocalDate?,
+    val overdueDays: Int,
 )
 
 data class PeriodicListUiState(
     val loading: Boolean = true,
     val active: List<PeriodicRow> = emptyList(),
     val archived: List<PeriodicRow> = emptyList(),
-)
+) {
+    val dueCount: Int get() = active.count { it.countsAsDue }
+    val totalCount: Int get() = active.size + archived.size
+}
 
 @HiltViewModel
 class PeriodicListViewModel @Inject constructor(
@@ -69,67 +77,96 @@ class PeriodicListViewModel @Inject constructor(
 
     private fun toRow(d: PeriodicBillDetail, today: LocalDate): PeriodicRow {
         val bill = d.bill
-        val unpaid = d.installments.filter { !it.paid }
-        val next = unpaid.minByOrNull { it.dueDate }
-        val overdueDays = unpaid.mapNotNull {
-            val days = ChronoUnit.DAYS.between(it.dueDate, today).toInt()
-            if (days > 0 && it.amountCents != null) days else null
-        }.maxOrNull() ?: 0
 
-        val dueState = when {
-            next == null -> DueState.NORMAL
-            next.dueDate.isBefore(today) -> DueState.OVERDUE
-            next.dueDate.isEqual(today) -> DueState.DUE
-            else -> DueState.NORMAL
-        }
-        val pendingEntry = next != null && next.amountCents == null
-        val billState = when {
-            bill.isArchived -> BillState.SETTLED
-            pendingEntry -> BillState.PENDING_ENTRY
-            else -> BillState.DUE_UNPAID
+        // 下一个出账日：通用周期账按 cadence；贷款取下一未出账期的出账日
+        val nextScheduledBilling: LocalDate? = when {
+            bill.isRecurring && bill.firstBillingDate != null -> {
+                val idx = DateEngine.currentRecurringIndex(
+                    bill.firstBillingDate, bill.billingDayOfMonth ?: 1, bill.intervalMonths ?: 1, today,
+                )
+                DateEngine.recurringBillingDateAt(
+                    bill.firstBillingDate, bill.billingDayOfMonth ?: 1, bill.intervalMonths ?: 1, idx + 1,
+                )
+            }
+            else -> d.installments
+                .filter { !it.paid && it.billingDate != null && !DateEngine.isBillEntryOpen(it.billingDate, today) }
+                .minByOrNull { it.billingDate!! }?.billingDate
         }
 
-        val statusText: String
-        val dueSubText: String
-        when {
-            bill.settledAt != null -> {
-                statusText = "全部还清"; dueSubText = "共 ${d.installments.size} 期 · 已全部还清"
-            }
-            bill.endedAt != null -> {
-                statusText = "已结束"; dueSubText = "已于 ${bill.endedAt!!.monthValue}/${bill.endedAt!!.dayOfMonth} 结束"
-            }
-            next == null -> {
-                statusText = "待出账"
-                dueSubText = bill.firstBillingDate?.let { "首期 ${it.monthValue}/${it.dayOfMonth} 出账" } ?: ""
-            }
-            pendingEntry -> {
-                statusText = "待录入"
-                dueSubText = "${next!!.dueDate.monthValue}/${next.dueDate.dayOfMonth} 还款"
-            }
-            overdueDays > 0 -> {
-                statusText = "已逾期 $overdueDays 天"
-                dueSubText = "${next!!.dueDate.monthValue}/${next.dueDate.dayOfMonth} 还款"
-            }
-            dueState == DueState.DUE -> {
-                statusText = "今天还款"
-                dueSubText = "${next!!.dueDate.monthValue}/${next.dueDate.dayOfMonth} 还款"
-            }
-            else -> {
-                val days = ChronoUnit.DAYS.between(today, next!!.dueDate).toInt()
-                statusText = "${days}天后还款"
-                dueSubText = "${next.dueDate.monthValue}/${next.dueDate.dayOfMonth} 还款"
-            }
-        }
+        val status = PeriodicBillStatus.derive(
+            archived = bill.settledAt != null,
+            ended = bill.endedAt != null,
+            installments = d.installments,
+            today = today,
+            nextScheduledBilling = nextScheduledBilling,
+        )
 
         val subLabel = if (bill.isLoan) {
             val total = d.installments.size
             val paidCount = d.installments.count { it.paid }
-            listOfNotNull(bill.orgName, if (total > 0) "第 ${paidCount + 1}/$total 期" else null)
+            listOfNotNull(bill.orgName, if (total > 0) "已还 $paidCount/$total 期" else null)
                 .joinToString(" · ")
         } else {
             val interval = bill.intervalMonths ?: 1
             val intervalText = if (interval == 1) "每月" else "每 ${interval} 个月"
             "$intervalText ${bill.billingDayOfMonth ?: 1} 日出账"
+        }
+
+        var leftMain = ""
+        var leftSub = ""
+        var rightText = ""
+        var billState = BillState.DUE_UNPAID
+        var dueState = DueState.NORMAL
+        when (status.state) {
+            PeriodicViewState.ARCHIVED_SETTLED -> {
+                leftMain = "全部还清"
+                rightText = "共 ${d.installments.size} 期 · 已全部还清"
+                billState = BillState.SETTLED
+            }
+            PeriodicViewState.ARCHIVED_ENDED -> {
+                leftMain = "已结束"
+                rightText = bill.endedAt?.let { "已于 ${it.monthValue}/${it.dayOfMonth} 结束" } ?: "已结束"
+                billState = BillState.SETTLED
+            }
+            PeriodicViewState.DUE -> {
+                leftMain = Money.format(status.billedUnpaidCents)
+                leftSub = "剩余待还"
+                val due = status.nearestUnpaidDue
+                rightText = due?.let {
+                    val days = java.time.temporal.ChronoUnit.DAYS.between(today, it).toInt()
+                    if (days < 0) "${it.monthValue}/${it.dayOfMonth} 还款（${-days}天前）"
+                    else "${it.monthValue}/${it.dayOfMonth} 还款（${days}天后）"
+                } ?: ""
+                if (status.overdueDays > 0) {
+                    dueState = DueState.OVERDUE
+                } else if (due != null && due.isEqual(today)) {
+                    dueState = DueState.DUE
+                }
+            }
+            PeriodicViewState.PENDING_ENTRY -> {
+                leftMain = "待录入"
+                billState = BillState.PENDING_ENTRY
+                val due = status.nearestUnpaidDue
+                rightText = due?.let {
+                    val days = java.time.temporal.ChronoUnit.DAYS.between(today, it).toInt()
+                    "${it.monthValue}/${it.dayOfMonth} 还款（${days}天后）"
+                } ?: ""
+            }
+            PeriodicViewState.SETTLED_CURRENT -> {
+                leftMain = "本期已还清"
+                billState = BillState.SETTLED
+                rightText = status.nextBillingDate?.let {
+                    val days = java.time.temporal.ChronoUnit.DAYS.between(today, it).toInt()
+                    "${it.monthValue}/${it.dayOfMonth} 出账（${days}天后）"
+                } ?: "本期已结清"
+            }
+            PeriodicViewState.NOT_BILLED -> {
+                leftMain = "未出账"
+                rightText = status.nextBillingDate?.let {
+                    val days = java.time.temporal.ChronoUnit.DAYS.between(today, it).toInt()
+                    "首期 ${it.monthValue}/${it.dayOfMonth} 出账（${days}天后）"
+                } ?: ""
+            }
         }
 
         return PeriodicRow(
@@ -140,14 +177,16 @@ class PeriodicListViewModel @Inject constructor(
             logoKey = bill.logoKey,
             orgGlyph = (bill.orgName ?: bill.name).firstOrNull()?.toString() ?: "账",
             subLabel = subLabel,
-            amountCents = if (bill.isArchived) null else next?.amountCents,
+            leftMain = leftMain,
+            leftSub = leftSub,
+            rightText = rightText,
+            state = status.state,
             billState = billState,
-            dueState = if (bill.isArchived) DueState.NORMAL else dueState,
-            statusText = statusText,
-            dueSubText = dueSubText,
+            dueState = dueState,
             archived = bill.isArchived,
-            overdueDays = overdueDays,
-            nextDueDate = next?.dueDate,
+            countsAsDue = status.countsAsDue,
+            nextDueDate = status.nearestUnpaidDue,
+            overdueDays = status.overdueDays,
         )
     }
 }

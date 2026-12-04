@@ -170,15 +170,16 @@ fun RecurringFormScreen(
                 if (ui.dueMode == DateEngine.DUE_MODE_OFFSET) {
                     Stepper(value = ui.dueOffsetDays, onChange = viewModel::onDueOffsetChange, min = 1, max = 60)
                 } else {
-                    FilledField(
-                        value = ui.fixedDayText,
-                        onValueChange = viewModel::onFixedDayChange,
-                        label = "每月几号还款",
-                        placeholder = "如 25",
-                        numeric = true,
-                        isError = ui.dueError != null,
-                        supportingText = ui.dueError ?: "还款日固定，不再换算为推后天数；无此日期取月末。",
+                    BillingDayPicker(
+                        selected = ui.fixedDayText.trim().toIntOrNull(),
+                        onSelect = { viewModel.onFixedDayChange(it.toString()) },
                     )
+                    if ((ui.fixedDayText.trim().toIntOrNull() ?: 0) >= 29) {
+                        HintText("无此日期的取月末最后一天", Modifier.padding(top = 6.dp))
+                    }
+                    ui.dueError?.let {
+                        HintText(it, Modifier.padding(top = 6.dp), color = AloCardTheme.colors.overdue)
+                    } ?: HintText("还款日固定，不再换算为推后天数。", Modifier.padding(top = 6.dp))
                 }
             }
             Section {

@@ -47,11 +47,10 @@ fun PeriodicListContent(
     modifier: Modifier = Modifier,
 ) {
     if (ui.active.isEmpty() && ui.archived.isEmpty() && !ui.loading) {
+        // 无按钮：右下角已有「+」入口（v0.3.1 修复轮 2）
         EmptyState(
             title = "还没有周期账",
-            description = "房贷、车贷的还款计划，或房租、水电等周期性账单，点右下角「+」添加。",
-            actionLabel = "添加周期账",
-            onAction = onAdd,
+            description = "可添加贷款的还款计划，或房租、水电等周期账单",
         )
         return
     }
@@ -126,25 +125,50 @@ fun PeriodicLedgerRow(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                StatusChip(billState = row.billState, dueState = row.dueState)
+                if (row.state == com.alosir.card.domain.PeriodicViewState.NOT_BILLED) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.pendingBg)
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            "未出账",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.pending,
+                        )
+                    }
+                } else {
+                    StatusChip(billState = row.billState, dueState = row.dueState)
+                }
             }
             Row(
                 Modifier.fillMaxWidth().padding(top = 6.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Text(
-                    row.amountCents?.let { Money.format(it) } ?: row.statusText,
+                    row.leftMain,
                     style = MaterialTheme.typography.displayLarge,
                     fontSize = 22.sp,
                     color = when {
                         row.archived -> MaterialTheme.colorScheme.onSurfaceVariant
                         row.dueState == DueState.OVERDUE -> colors.overdue
-                        else -> colors.goldText
+                        row.state == com.alosir.card.domain.PeriodicViewState.DUE -> colors.goldText
+                        else -> MaterialTheme.colorScheme.onSurface
                     },
                 )
+                if (row.leftSub.isNotEmpty()) {
+                    Text(
+                        row.leftSub,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 3.dp),
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    if (row.archived) row.statusText else "${row.dueSubText} · ${row.statusText}",
+                    row.rightText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (row.dueState == DueState.NORMAL) FontWeight.Normal else FontWeight.Medium,
                     color = when {

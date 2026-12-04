@@ -56,6 +56,7 @@ import java.time.temporal.ChronoUnit
 @Composable
 fun PeriodicDetailScreen(
     billId: Long,
+    openAmountEntry: Boolean = false,
     onBack: () -> Unit,
     onEdit: (billId: Long, isLoan: Boolean) -> Unit,
     viewModel: PeriodicDetailViewModel = hiltViewModel(),
@@ -83,6 +84,17 @@ fun PeriodicDetailScreen(
         val today = com.alosir.card.domain.util.DateProvider.today()
         var markTarget by remember { mutableStateOf<Installment?>(null) }
         var editTarget by remember { mutableStateOf<Installment?>(null) }
+        var amountEntryTarget by remember { mutableStateOf<Installment?>(null) }
+
+        // 录入引导通知直达：自动唤起本期金额录入（与信用卡账单行为一致）
+        LaunchedEffect(d.installments, openAmountEntry) {
+            if (openAmountEntry && amountEntryTarget == null) {
+                amountEntryTarget = d.installments.firstOrNull {
+                    !it.paid && it.amountCents == null &&
+                        (it.billingDate == null || com.alosir.card.domain.DateEngine.isBillEntryOpen(it.billingDate, today))
+                }
+            }
+        }
         var showEarlySettle by remember { mutableStateOf(false) }
         var showDelete by remember { mutableStateOf(false) }
         var showEnd by remember { mutableStateOf(false) }
@@ -98,6 +110,9 @@ fun PeriodicDetailScreen(
                         val state = DateEngine.installmentState(inst.billingDate, inst.dueDate, inst.paid, today)
                         when {
                             inst.paid -> markTarget = inst           // 已还 → 可取消
+                            inst.amountCents == null &&
+                                state != DateEngine.INSTALLMENT_NOT_BILLED ->
+                                amountEntryTarget = inst             // 待录入 → 唤起金额键盘
                             state == DateEngine.INSTALLMENT_DUE ||
                                 state == DateEngine.INSTALLMENT_OVERDUE -> markTarget = inst // 待还/逾期 → 标记已还
                             else -> editTarget = inst                // 未出账 → 直接编辑
@@ -111,11 +126,11 @@ fun PeriodicDetailScreen(
                     if (!d.bill.isArchived) {
                         if (d.bill.isLoan) {
                             if (d.installments.any { !it.paid }) {
-                                TonalButton(text = "提前结清", onClick = { showEarlySettle = true })
+                                TonalButton(text = "提前结清", onClick = { showEarlySettle = true }, modifier = Modifier.fillMaxWidth())
                                 Spacer(Modifier.height(10.dp))
                             }
                         } else {
-                            TonalButton(text = "结束账单", onClick = { showEnd = true })
+                            TonalButton(text = "结束账单", onClick = { showEnd = true }, modifier = Modifier.fillMaxWidth())
                             Spacer(Modifier.height(10.dp))
                         }
                     }
@@ -204,6 +219,22 @@ fun PeriodicDetailScreen(
                         modifier = Modifier.clickable { markTarget = null }.padding(8.dp),
                     )
                 },
+            )
+        }
+
+        // 录入金额（通知直达 / 待录入期）
+        amountEntryTarget?.let { inst ->
+            com.alosir.card.ui.common.AmountPadSheet(
+                title = "录入金额 · 第 ${inst.periodNo} 期",
+                initial = "",
+                onDone = { text ->
+                    val cents = Money.parseToCents(text)
+                    if (cents != null && cents > 0) {
+                        viewModel.updateInstallment(inst.id, inst.billingDate, inst.dueDate, cents, inst.paidAt)
+                        amountEntryTarget = null
+                    }
+                },
+                onDismiss = { amountEntryTarget = null },
             )
         }
 

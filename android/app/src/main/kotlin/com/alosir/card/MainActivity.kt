@@ -78,14 +78,16 @@ class MainActivity : FragmentActivity() {
                         AloCardNavHost(
                             launchGroupId = startGroupId,
                             launchPeriodicBillId = startPeriodicBillId,
-                            launchAmountEntry = startAmountEntry,
+                            launchAmountEntry = startAmountEntry && startGroupId > 0,
+                            launchPeriodicAmountEntry = startAmountEntry && startPeriodicBillId > 0,
                         )
                     }
                 } else {
                     AloCardNavHost(
                             launchGroupId = startGroupId,
                             launchPeriodicBillId = startPeriodicBillId,
-                            launchAmountEntry = startAmountEntry,
+                            launchAmountEntry = startAmountEntry && startGroupId > 0,
+                            launchPeriodicAmountEntry = startAmountEntry && startPeriodicBillId > 0,
                         )
                 }
             }

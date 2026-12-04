@@ -76,7 +76,7 @@ class AppNotifier @Inject constructor(
             .setSmallIcon(R.drawable.ic_stat_alocard)
             .setContentTitle(name)
             .setContentText("本期已出账，记得录入金额")
-            .setContentIntent(openAppIntent(periodicBillId = billId))
+            .setContentIntent(openAppIntent(periodicBillId = billId, openAmountEntry = true))
             .setAutoCancel(true)
             .build()
         manager.notify(ID_PERIODIC_ENTRY_BASE + billId.toInt(), notification)

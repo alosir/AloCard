@@ -86,8 +86,14 @@ fun GroupListScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                val dueCount = if (tab == "periodic") {
+                    periodicUi.dueCount
+                } else {
+                    ui.rows.count { it.billState != BillState.SETTLED }
+                }
+                val totalCount = if (tab == "periodic") periodicUi.totalCount else ui.rows.size
                 Text(
-                    if (tab == "periodic") "${periodicUi.active.size} 个" else "${ui.rows.size} 个",
+                    "待还 $dueCount 个 / 共 $totalCount 个",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -109,7 +115,9 @@ fun GroupListScreen(
             }
         },
     ) { innerPadding ->
-        Box(Modifier.fillMaxSize().padding(innerPadding)) {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(innerPadding)) {
+            BillsTabSegment(tab = tab, onSelect = viewModel::setBillsTab)
+            Box(Modifier.fillMaxSize()) {
             if (tab == "periodic") {
                 PeriodicListContent(
                     ui = periodicUi,
@@ -125,12 +133,6 @@ fun GroupListScreen(
                 )
             } else {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 4.dp)) {
-                    item {
-                        BillsTabSegment(
-                            tab = tab,
-                            onSelect = viewModel::setBillsTab,
-                        )
-                    }
                     items(ui.rows, key = { it.groupId }) { row ->
                         val outstanding = row.billAmountCents?.let { (it - row.paidAmountCents).coerceAtLeast(0L) }
                         val nextBillDate = row.nextBillDate
@@ -189,6 +191,7 @@ fun GroupListScreen(
                     }
                     item { Spacer(Modifier.height(84.dp)) }
                 }
+            }
             }
         }
     }
