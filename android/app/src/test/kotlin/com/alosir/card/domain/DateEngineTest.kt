@@ -276,4 +276,101 @@ class DateEngineTest {
         assertEquals(true, DateEngine.isBillEntryOpen(billDate, billDate.plusDays(1)))
         assertEquals(true, DateEngine.isBillEntryOpen(billDate, billDate.plusDays(10)))
     }
+
+    // ---------- 周期账（与 JS 版新增用例逐条等价） ----------
+
+    @Test
+    fun `分期状态 - 已还清优先于一切日期`() {
+        assertEquals(
+            DateEngine.INSTALLMENT_SETTLED,
+            DateEngine.installmentState(LocalDate.of(2026, 1, 15), LocalDate.of(2026, 2, 3), true, "2026-01-01"),
+        )
+        assertEquals(
+            DateEngine.INSTALLMENT_SETTLED,
+            DateEngine.installmentState(null, LocalDate.of(2026, 2, 3), true, "2026-03-01"),
+        )
+    }
+
+    @Test
+    fun `分期状态 - 出账日当天仍未出账次日转待还`() {
+        assertEquals(
+            DateEngine.INSTALLMENT_NOT_BILLED,
+            DateEngine.installmentState(LocalDate.of(2026, 2, 3), LocalDate.of(2026, 3, 3), false, "2026-02-03"),
+        )
+        assertEquals(
+            DateEngine.INSTALLMENT_DUE,
+            DateEngine.installmentState(LocalDate.of(2026, 2, 3), LocalDate.of(2026, 3, 3), false, "2026-02-04"),
+        )
+    }
+
+    @Test
+    fun `分期状态 - 出账日为null时按还款日判定`() {
+        assertEquals(
+            DateEngine.INSTALLMENT_DUE,
+            DateEngine.installmentState(null, LocalDate.of(2026, 3, 3), false, "2026-02-01"),
+        )
+        assertEquals(
+            DateEngine.INSTALLMENT_OVERDUE,
+            DateEngine.installmentState(null, LocalDate.of(2026, 3, 3), false, "2026-03-04"),
+        )
+    }
+
+    @Test
+    fun `分期状态 - 到期当天为待还次日为逾期`() {
+        assertEquals(
+            DateEngine.INSTALLMENT_DUE,
+            DateEngine.installmentState(LocalDate.of(2026, 2, 3), LocalDate.of(2026, 3, 3), false, "2026-03-03"),
+        )
+        assertEquals(
+            DateEngine.INSTALLMENT_OVERDUE,
+            DateEngine.installmentState(LocalDate.of(2026, 2, 3), LocalDate.of(2026, 3, 3), false, "2026-03-04"),
+        )
+    }
+
+    @Test
+    fun `分期状态 - 出账日在未来即为未出账`() {
+        assertEquals(
+            DateEngine.INSTALLMENT_NOT_BILLED,
+            DateEngine.installmentState(LocalDate.of(2026, 3, 1), LocalDate.of(2026, 2, 20), false, "2026-02-10"),
+        )
+    }
+
+    @Test
+    fun `周期出账日 - 首期取参考日最近的cadence日`() {
+        // 当月日已过 → 下月
+        assertEquals(LocalDate.of(2026, 7, 1), DateEngine.firstRecurringBillingDate(1, 1, "2026-06-15"))
+        // 当月日未到 → 当月
+        assertEquals(LocalDate.of(2026, 6, 20), DateEngine.firstRecurringBillingDate(20, 1, "2026-06-15"))
+        // 当天 → 当天
+        assertEquals(LocalDate.of(2026, 6, 20), DateEngine.firstRecurringBillingDate(20, 1, "2026-06-20"))
+        // 月末钳制：2 月无 31 日取 28
+        assertEquals(LocalDate.of(2026, 2, 28), DateEngine.firstRecurringBillingDate(31, 1, "2026-02-10"))
+        // 每 3 个月：当月 15 日已过 → +3 月
+        assertEquals(LocalDate.of(2026, 9, 15), DateEngine.firstRecurringBillingDate(15, 3, "2026-06-20"))
+    }
+
+    @Test
+    fun `周期出账日 - 按期平移以目标月钳制不漂移`() {
+        // 首期 2026-01-31，每月：2 月钳到 28，3 月必须回到 31
+        assertEquals(LocalDate.of(2026, 2, 28), DateEngine.recurringBillingDateAt("2026-01-31", 31, 1, 1))
+        assertEquals(LocalDate.of(2026, 3, 31), DateEngine.recurringBillingDateAt("2026-01-31", 31, 1, 2))
+        // 每 2 个月
+        assertEquals(LocalDate.of(2026, 12, 20), DateEngine.recurringBillingDateAt("2026-06-20", 20, 2, 3))
+    }
+
+    @Test
+    fun `周期出账日 - 当前期序号`() {
+        assertEquals(-1, DateEngine.currentRecurringIndex("2026-07-01", 1, 1, "2026-06-15"))
+        assertEquals(0, DateEngine.currentRecurringIndex("2026-07-01", 1, 1, "2026-07-01"))
+        assertEquals(1, DateEngine.currentRecurringIndex("2026-07-01", 1, 1, "2026-08-15"))
+        // 月末钳制序列：ref 03-30 → 第 1 期（02-28）；ref 03-31 → 第 2 期
+        assertEquals(1, DateEngine.currentRecurringIndex("2026-01-31", 31, 1, "2026-03-30"))
+        assertEquals(2, DateEngine.currentRecurringIndex("2026-01-31", 31, 1, "2026-03-31"))
+    }
+
+    @Test
+    fun `周期出账日 - 间隔月数校验`() {
+        assertIllegalArgument { DateEngine.firstRecurringBillingDate(1, 0, "2026-06-15") }
+        assertIllegalArgument { DateEngine.firstRecurringBillingDate(1, 37, "2026-06-15") }
+    }
 }

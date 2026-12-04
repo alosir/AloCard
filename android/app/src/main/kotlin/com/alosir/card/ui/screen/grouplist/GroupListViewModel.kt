@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.alosir.card.domain.DateEngine
 import com.alosir.card.domain.repository.BillingGroupRepository
+import com.alosir.card.domain.repository.SettingsRepository
 import com.alosir.card.ui.components.BillState
 import com.alosir.card.ui.components.DueState
 import com.alosir.card.ui.theme.TabHue
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -48,7 +50,16 @@ data class GroupListUiState(
 @HiltViewModel
 class GroupListViewModel @Inject constructor(
     billingGroups: BillingGroupRepository,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
+
+    /** 账单页顶部分段：credit / periodic（记住上次选择） */
+    val billsTab: StateFlow<String> =
+        settings.observeBillsTab().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "credit")
+
+    fun setBillsTab(tab: String) {
+        viewModelScope.launch { settings.setBillsTab(tab) }
+    }
 
     val uiState: StateFlow<GroupListUiState> =
         billingGroups.observeGroupsWithCards().map { groups ->

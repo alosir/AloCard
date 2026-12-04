@@ -27,18 +27,59 @@ class AppNotifier @Inject constructor(
         channels.ensureCreated()
     }
 
-    private fun openAppIntent(groupId: Long = -1L, openAmountEntry: Boolean = false): PendingIntent {
+    private fun openAppIntent(
+        groupId: Long = -1L,
+        periodicBillId: Long = -1L,
+        openAmountEntry: Boolean = false,
+    ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             if (groupId > 0) putExtra(MainActivity.EXTRA_GROUP_ID, groupId)
+            if (periodicBillId > 0) putExtra(MainActivity.EXTRA_PERIODIC_BILL_ID, periodicBillId)
             putExtra(MainActivity.EXTRA_OPEN_AMOUNT_ENTRY, openAmountEntry)
         }
         return PendingIntent.getActivity(
             context,
-            if (groupId > 0) groupId.toInt() else 0,
+            when {
+                groupId > 0 -> groupId.toInt()
+                periodicBillId > 0 -> periodicBillId.toInt() + 500_000
+                else -> 0
+            },
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    }
+
+    /** 周期账还款提醒：账单名称 + 期数 + 距还款日 + 金额，点击直达周期账详情 */
+    fun notifyPeriodicRepayment(billId: Long, title: String, dueText: String, amountText: String) {
+        val publicVersion = NotificationCompat.Builder(context, NotificationChannels.CH_REPAYMENT)
+            .setSmallIcon(R.drawable.ic_stat_alocard)
+            .setContentTitle(title)
+            .setContentText("$dueText · 待还 $amountText")
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        val notification = NotificationCompat.Builder(context, NotificationChannels.CH_REPAYMENT)
+            .setSmallIcon(R.drawable.ic_stat_alocard)
+            .setContentTitle(title)
+            .setContentText("$dueText · 待还 $amountText")
+            .setContentIntent(openAppIntent(periodicBillId = billId))
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .build()
+        manager.notify(ID_PERIODIC_BASE + billId.toInt(), notification)
+    }
+
+    /** 通用周期账录入引导（可变金额期已出账未录入） */
+    fun notifyPeriodicEntry(billId: Long, name: String) {
+        val notification = NotificationCompat.Builder(context, NotificationChannels.CH_BILL_ENTRY)
+            .setSmallIcon(R.drawable.ic_stat_alocard)
+            .setContentTitle(name)
+            .setContentText("本期已出账，记得录入金额")
+            .setContentIntent(openAppIntent(periodicBillId = billId))
+            .setAutoCancel(true)
+            .build()
+        manager.notify(ID_PERIODIC_ENTRY_BASE + billId.toInt(), notification)
     }
 
     /** 还款提醒（PRD F7.1）：组名 + 距还款日 + 待还金额，点击直达该组 */
@@ -120,6 +161,8 @@ class AppNotifier @Inject constructor(
         private const val ID_REPAY_BASE = 10_000
         private const val ID_ENTRY_BASE = 20_000
         private const val ID_EXPIRY_BASE = 30_000
+        private const val ID_PERIODIC_BASE = 40_000
+        private const val ID_PERIODIC_ENTRY_BASE = 50_000
         private const val ID_PERSISTENT = 1
     }
 }

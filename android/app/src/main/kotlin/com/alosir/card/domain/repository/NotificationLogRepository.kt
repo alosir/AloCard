@@ -33,6 +33,12 @@ interface NotificationLogRepository {
         const val KIND_ENTRY_HINT = "entry_hint"
         const val KIND_CARD_EXPIRY = "card_expiry"
 
+        // 周期账（贷款分期 / 通用周期账）：group_id 用周期账 id，bill_date 用该期还款日 epochDay
+        const val KIND_PERIODIC_REPAY_D3 = "periodic_repay_d3"
+        const val KIND_PERIODIC_REPAY_D1 = "periodic_repay_d1"
+        const val KIND_PERIODIC_REPAY_D0 = "periodic_repay_d0"
+        const val KIND_PERIODIC_ENTRY_HINT = "periodic_entry_hint"
+
         /** 非组级提醒的哨兵值（SQLite UNIQUE 视 NULL 互不相等，不能用 NULL） */
         const val SENTINEL_GROUP: Long = -1
         const val SENTINEL_BILL_DATE: Long = -1

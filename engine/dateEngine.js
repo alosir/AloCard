@@ -291,6 +291,107 @@ function groupCompleteness(group) {
   return 'complete';
 }
 
+// ---------------------------------------------------------------------------
+// 周期账（贷款分期 / 通用周期账单）
+// ---------------------------------------------------------------------------
+
+/** 分期视图状态 */
+const INSTALLMENT_NOT_BILLED = 'not_billed';
+const INSTALLMENT_DUE = 'due';
+const INSTALLMENT_SETTLED = 'settled';
+const INSTALLMENT_OVERDUE = 'overdue';
+
+/** 周期账出账日间隔月数取值范围（产品规则：每月 或 每 N 个月，N 为 1–36） */
+const MIN_INTERVAL_MONTHS = 1;
+const MAX_INTERVAL_MONTHS = 36;
+
+/** 账单日包含在本期，次日才开放（与 Kotlin 版 isBillEntryOpen 一致） */
+function isBillEntryOpen(billingDate, refDate) {
+  const bill = parseRefDate(billingDate, 'billingDate');
+  const ref = parseRefDate(refDate);
+  return dayNumber(bill) < dayNumber(ref);
+}
+
+/**
+ * 分期视图状态（贷款分期与通用周期账共用）：
+ * 已还清优先；出账日非空且未开放（出账日当天或未来）→ 未出账；
+ * 出账日为 null 不按未出账处理；还款日 < 参考日 → 逾期；其余 → 待还（含到期当天）。
+ */
+function installmentState(billingDate, dueDate, paid, refDate) {
+  if (paid === true) return INSTALLMENT_SETTLED;
+  const ref = parseRefDate(refDate);
+  if (billingDate !== null && billingDate !== undefined && !isBillEntryOpen(billingDate, ref)) {
+    return INSTALLMENT_NOT_BILLED;
+  }
+  const due = parseRefDate(dueDate, 'dueDate');
+  if (dayNumber(due) < dayNumber(ref)) return INSTALLMENT_OVERDUE;
+  return INSTALLMENT_DUE;
+}
+
+/** 校验并归一化间隔月数：1–36 的整数 */
+function normalizeIntervalMonths(intervalMonths) {
+  if (typeof intervalMonths !== 'number' || !Number.isFinite(intervalMonths)) {
+    throw new TypeError(`intervalMonths 必须是数字，收到 ${String(intervalMonths)}`);
+  }
+  if (!Number.isInteger(intervalMonths)) {
+    throw new RangeError(`intervalMonths 必须是整数，收到 ${intervalMonths}`);
+  }
+  if (intervalMonths < MIN_INTERVAL_MONTHS || intervalMonths > MAX_INTERVAL_MONTHS) {
+    throw new RangeError(
+      `intervalMonths 必须落在 ${MIN_INTERVAL_MONTHS}–${MAX_INTERVAL_MONTHS}，收到 ${intervalMonths}`
+    );
+  }
+  return intervalMonths;
+}
+
+/**
+ * 通用周期账首期出账日：满足 date >= refDate 的最近一个 cadence 日。
+ * cadence 锚定参考日所在月：当月日（钳制后）>= 参考日取当月，否则按间隔月数推进。
+ */
+function firstRecurringBillingDate(dayOfMonth, intervalMonths, refDate) {
+  const day = normalizeBillingDay(dayOfMonth);
+  const interval = normalizeIntervalMonths(intervalMonths);
+  const ref = parseRefDate(refDate);
+  const sameMonth = billingDateOf(day, ref.getFullYear(), ref.getMonth() + 1);
+  if (dayNumber(sameMonth) >= dayNumber(ref)) return sameMonth;
+  const next = shiftMonth(ref.getFullYear(), ref.getMonth() + 1, interval);
+  return billingDateOf(day, next.year, next.month);
+}
+
+/**
+ * 第 index 期出账日（index 从 0 起）：首期的年月 + index×间隔月，再把出账日钳制进目标月。
+ * 必须按目标月钳制而非在上期日期上累加，否则 1 月 31 日会漂移成 2 月 28 日后再也回不到 31 日。
+ */
+function recurringBillingDateAt(firstDate, dayOfMonth, intervalMonths, index) {
+  const first = parseRefDate(firstDate, 'firstDate');
+  const day = normalizeBillingDay(dayOfMonth);
+  const interval = normalizeIntervalMonths(intervalMonths);
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) {
+    throw new RangeError(`index 必须是非负整数，收到 ${String(index)}`);
+  }
+  const target = shiftMonth(first.getFullYear(), first.getMonth() + 1, index * interval);
+  return billingDateOf(day, target.year, target.month);
+}
+
+/**
+ * 参考日所处的期序号（最大 index 使第 index 期出账日 <= refDate）；
+ * 首期尚未到来返回 -1。cacence 严格递增，至多需要一次回退。
+ */
+function currentRecurringIndex(firstDate, dayOfMonth, intervalMonths, refDate) {
+  const first = parseRefDate(firstDate, 'firstDate');
+  const day = normalizeBillingDay(dayOfMonth);
+  const interval = normalizeIntervalMonths(intervalMonths);
+  const ref = parseRefDate(refDate);
+  const diffMonths =
+    (ref.getFullYear() * 12 + ref.getMonth()) - (first.getFullYear() * 12 + first.getMonth());
+  let index = Math.floor(diffMonths / interval);
+  if (index < 0) return -1;
+  if (dayNumber(recurringBillingDateAt(first, day, interval, index)) > dayNumber(ref)) {
+    index -= 1;
+  }
+  return index;
+}
+
 /**
  * 导出方式同时兼容 Node（CommonJS）与浏览器（全局）。
  * 目的是让 HTML 原型复用同一份日期逻辑，避免原型与单元测试各写一套而逐渐漂移。
@@ -305,6 +406,15 @@ const API = {
   cycleLength,
   validateOffset,
   groupCompleteness,
+  isBillEntryOpen,
+  installmentState,
+  INSTALLMENT_NOT_BILLED,
+  INSTALLMENT_DUE,
+  INSTALLMENT_SETTLED,
+  INSTALLMENT_OVERDUE,
+  firstRecurringBillingDate,
+  recurringBillingDateAt,
+  currentRecurringIndex,
 };
 
 if (typeof module !== 'undefined' && typeof module.exports !== 'undefined') {

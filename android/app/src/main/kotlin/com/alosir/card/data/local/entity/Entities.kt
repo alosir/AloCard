@@ -226,3 +226,148 @@ data class NotificationLogEntity(
     @ColumnInfo(name = "delivered_at")
     val deliveredAt: Long,
 )
+
+/**
+ * 周期账：贷款账单与通用周期账单（docs/周期账-需求定稿.md）。
+ * type = loan / recurring；贷款字段与通用周期账字段按类型取用，互斥为空。
+ */
+@Entity(tableName = "periodic_bills")
+data class PeriodicBillEntity(
+    @PrimaryKey(autoGenerate = true)
+    @ColumnInfo(name = "id")
+    val id: Long = 0L,
+
+    /** loan / recurring */
+    @ColumnInfo(name = "type")
+    val type: String,
+
+    /** 账单名称（贷款名称 / 周期账名称） */
+    @ColumnInfo(name = "name")
+    val name: String,
+
+    /** 机构名称（银行或自定义机构），可空 */
+    @ColumnInfo(name = "org_name")
+    val orgName: String? = null,
+
+    /** logoKey 协议：bank:名称 / custom:uuid；null 时按 orgName 走内置表 */
+    @ColumnInfo(name = "logo_key")
+    val logoKey: String? = null,
+
+    // ---- 贷款（type = loan）----
+
+    /** 贷款总额（分，本金+利息），用于与分期合计对账；可空 */
+    @ColumnInfo(name = "loan_total_cents")
+    val loanTotalCents: Long? = null,
+
+    /** 计划期数 */
+    @ColumnInfo(name = "period_count")
+    val periodCount: Int? = null,
+
+    /** 全部还清日 epochDay；非空 = 归档「全部还清」 */
+    @ColumnInfo(name = "settled_at")
+    val settledAt: Long? = null,
+
+    // ---- 通用周期账（type = recurring）----
+
+    /** 出账日周期（月），1–36 */
+    @ColumnInfo(name = "interval_months")
+    val intervalMonths: Int? = null,
+
+    /** 出账日（月内第几日 1–31，无此日取月末） */
+    @ColumnInfo(name = "billing_day_of_month")
+    val billingDayOfMonth: Int? = null,
+
+    /** 首期出账日 epochDay（cadence 锚点，创建时由 DateEngine 算出） */
+    @ColumnInfo(name = "first_billing_date")
+    val firstBillingDate: Long? = null,
+
+    /** 还款日模式：offset / fixed_day（与信用卡一致） */
+    @ColumnInfo(name = "due_mode", defaultValue = "offset")
+    val dueMode: String = "offset",
+
+    @ColumnInfo(name = "due_offset_days")
+    val dueOffsetDays: Int? = null,
+
+    @ColumnInfo(name = "due_day_of_month")
+    val dueDayOfMonth: Int? = null,
+
+    /** 金额模式：fixed（固定金额自动带出）/ manual（每期手填，出账后待录入） */
+    @ColumnInfo(name = "amount_mode", defaultValue = "manual")
+    val amountMode: String = "manual",
+
+    /** 固定金额（分），amount_mode = fixed 时使用 */
+    @ColumnInfo(name = "fixed_amount_cents")
+    val fixedAmountCents: Long? = null,
+
+    /** 期限（总期数）；null = 无限期 */
+    @ColumnInfo(name = "term_count")
+    val termCount: Int? = null,
+
+    /** 手动结束日 epochDay；非空 = 归档「已结束」 */
+    @ColumnInfo(name = "ended_at")
+    val endedAt: Long? = null,
+
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long,
+
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long,
+)
+
+/**
+ * 周期账分期：一行 = 一期。
+ * 贷款分期由录入/导入产生；通用周期账分期由 DateEngine 按规则滚动生成。
+ */
+@Entity(
+    tableName = "periodic_bill_installments",
+    foreignKeys = [
+        ForeignKey(
+            entity = PeriodicBillEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["periodic_bill_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(
+            value = ["periodic_bill_id", "period_no"],
+            name = "index_periodic_bill_installments_bill_period",
+            unique = true,
+        ),
+        Index(value = ["due_date"], name = "index_periodic_bill_installments_due_date"),
+    ],
+)
+data class PeriodicBillInstallmentEntity(
+    @PrimaryKey(autoGenerate = true)
+    @ColumnInfo(name = "id")
+    val id: Long = 0L,
+
+    @ColumnInfo(name = "periodic_bill_id")
+    val periodicBillId: Long,
+
+    /** 期数，从 1 起 */
+    @ColumnInfo(name = "period_no")
+    val periodNo: Int,
+
+    /** 出账日 epochDay；null = 导入时未提供（该期不按「未出账」处理，直接待还） */
+    @ColumnInfo(name = "billing_date")
+    val billingDate: Long? = null,
+
+    /** 还款日 epochDay */
+    @ColumnInfo(name = "due_date")
+    val dueDate: Long,
+
+    /** 金额（分）；null = 待录入（仅通用周期账 manual 模式） */
+    @ColumnInfo(name = "amount_cents")
+    val amountCents: Long? = null,
+
+    /** 已还清日 epochDay；null = 未还。分期只有全额结清，无部分还款 */
+    @ColumnInfo(name = "paid_at")
+    val paidAt: Long? = null,
+
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long,
+
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long,
+)

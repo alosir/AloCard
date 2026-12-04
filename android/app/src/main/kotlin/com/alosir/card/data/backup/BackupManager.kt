@@ -8,6 +8,8 @@ import com.alosir.card.data.local.entity.BillEntity
 import com.alosir.card.data.local.entity.BillingGroupEntity
 import com.alosir.card.data.local.entity.CardEntity
 import com.alosir.card.data.local.entity.CustomIconEntity
+import com.alosir.card.data.local.entity.PeriodicBillEntity
+import com.alosir.card.data.local.entity.PeriodicBillInstallmentEntity
 import com.alosir.card.data.security.CryptoManager
 import com.alosir.card.data.security.SecurityManager
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -92,6 +94,8 @@ class BackupManager @Inject constructor(
         val now = System.currentTimeMillis()
         db.withTransaction {
             // 清空（外键级联顺序：先子表）
+            db.periodicBillDao().deleteAllInstallments()
+            db.periodicBillDao().deleteAll()
             db.billDao().deleteAll()
             db.cardDao().deleteAll()
             db.customIconDao().deleteAll()
@@ -155,6 +159,57 @@ class BackupManager @Inject constructor(
                 )
             }
 
+            val periodicJson = json.optJSONArray("periodicBills")
+            if (periodicJson != null) {
+                val periodicIdMap = HashMap<Long, Long>(periodicJson.length())
+                for (i in 0 until periodicJson.length()) {
+                    val g = periodicJson.getJSONObject(i)
+                    val oldId = g.getLong("id")
+                    val newId = db.periodicBillDao().insert(
+                        PeriodicBillEntity(
+                            type = g.getString("type"),
+                            name = g.getString("name"),
+                            orgName = if (g.isNull("orgName")) null else g.getString("orgName"),
+                            logoKey = if (g.isNull("logoKey")) null else g.getString("logoKey"),
+                            loanTotalCents = if (g.isNull("loanTotalCents")) null else g.getLong("loanTotalCents"),
+                            periodCount = if (g.isNull("periodCount")) null else g.getInt("periodCount"),
+                            settledAt = if (g.isNull("settledAt")) null else g.getLong("settledAt"),
+                            intervalMonths = if (g.isNull("intervalMonths")) null else g.getInt("intervalMonths"),
+                            billingDayOfMonth = if (g.isNull("billingDayOfMonth")) null else g.getInt("billingDayOfMonth"),
+                            firstBillingDate = if (g.isNull("firstBillingDate")) null else g.getLong("firstBillingDate"),
+                            dueMode = g.optString("dueMode", "offset"),
+                            dueOffsetDays = if (g.isNull("dueOffsetDays")) null else g.getInt("dueOffsetDays"),
+                            dueDayOfMonth = if (g.isNull("dueDayOfMonth")) null else g.getInt("dueDayOfMonth"),
+                            amountMode = g.optString("amountMode", "manual"),
+                            fixedAmountCents = if (g.isNull("fixedAmountCents")) null else g.getLong("fixedAmountCents"),
+                            termCount = if (g.isNull("termCount")) null else g.getInt("termCount"),
+                            endedAt = if (g.isNull("endedAt")) null else g.getLong("endedAt"),
+                            createdAt = now,
+                            updatedAt = now,
+                        )
+                    )
+                    periodicIdMap[oldId] = newId
+                }
+                val instJson = json.optJSONArray("periodicBillInstallments")
+                if (instJson != null) {
+                    for (i in 0 until instJson.length()) {
+                        val it = instJson.getJSONObject(i)
+                        db.periodicBillDao().insertInstallmentIgnore(
+                            PeriodicBillInstallmentEntity(
+                                periodicBillId = periodicIdMap.getValue(it.getLong("periodicBillId")),
+                                periodNo = it.getInt("periodNo"),
+                                billingDate = if (it.isNull("billingDate")) null else it.getLong("billingDate"),
+                                dueDate = it.getLong("dueDate"),
+                                amountCents = if (it.isNull("amountCents")) null else it.getLong("amountCents"),
+                                paidAt = if (it.isNull("paidAt")) null else it.getLong("paidAt"),
+                                createdAt = now,
+                                updatedAt = now,
+                            )
+                        )
+                    }
+                }
+            }
+
             val iconsJson = json.optJSONArray("customIcons")
             if (iconsJson != null) {
                 val directory = File(context.filesDir, "icons").apply { mkdirs() }
@@ -199,6 +254,8 @@ class BackupManager @Inject constructor(
         val cards = db.cardDao().getAllOnce()
         val bills = db.billDao().getAllOnce()
         val icons = db.customIconDao().getAllOnce()
+        val periodicBills = db.periodicBillDao().getAllOnce()
+        val periodicInstallments = db.periodicBillDao().getAllInstallmentsOnce()
 
         return JSONObject().apply {
             put("version", VERSION)
@@ -238,6 +295,42 @@ class BackupManager @Inject constructor(
                         put("billingDate", b.billingDate)
                         put("amountCents", b.billAmountCents)
                         put("paidCents", b.paidAmountCents)
+                    })
+                }
+            })
+            put("periodicBills", JSONArray().apply {
+                periodicBills.forEach { g ->
+                    put(JSONObject().apply {
+                        put("id", g.id)
+                        put("type", g.type)
+                        put("name", g.name)
+                        put("orgName", g.orgName)
+                        put("logoKey", g.logoKey)
+                        put("loanTotalCents", g.loanTotalCents)
+                        put("periodCount", g.periodCount)
+                        put("settledAt", g.settledAt)
+                        put("intervalMonths", g.intervalMonths)
+                        put("billingDayOfMonth", g.billingDayOfMonth)
+                        put("firstBillingDate", g.firstBillingDate)
+                        put("dueMode", g.dueMode)
+                        put("dueOffsetDays", g.dueOffsetDays)
+                        put("dueDayOfMonth", g.dueDayOfMonth)
+                        put("amountMode", g.amountMode)
+                        put("fixedAmountCents", g.fixedAmountCents)
+                        put("termCount", g.termCount)
+                        put("endedAt", g.endedAt)
+                    })
+                }
+            })
+            put("periodicBillInstallments", JSONArray().apply {
+                periodicInstallments.forEach { it ->
+                    put(JSONObject().apply {
+                        put("periodicBillId", it.periodicBillId)
+                        put("periodNo", it.periodNo)
+                        put("billingDate", it.billingDate)
+                        put("dueDate", it.dueDate)
+                        put("amountCents", it.amountCents)
+                        put("paidAt", it.paidAt)
                     })
                 }
             })

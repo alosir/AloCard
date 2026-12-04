@@ -64,6 +64,10 @@ object DataModule {
     fun provideCustomIconDao(db: AloCardDatabase): com.alosir.card.data.local.dao.CustomIconDao = db.customIconDao()
 
     @Provides
+    fun providePeriodicBillDao(db: AloCardDatabase): com.alosir.card.data.local.dao.PeriodicBillDao =
+        db.periodicBillDao()
+
+    @Provides
     @Singleton
     fun provideCryptoManager(): CryptoManager = CryptoManager()
 }
@@ -93,4 +97,10 @@ abstract class RepositoryModule {
     abstract fun bindNotificationLogRepository(
         impl: NotificationLogRepositoryImpl,
     ): NotificationLogRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindPeriodicBillRepository(
+        impl: com.alosir.card.data.repository.PeriodicBillRepositoryImpl,
+    ): com.alosir.card.domain.repository.PeriodicBillRepository
 }

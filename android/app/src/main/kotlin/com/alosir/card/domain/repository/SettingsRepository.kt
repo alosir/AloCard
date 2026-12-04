@@ -13,6 +13,10 @@ interface SettingsRepository {
     fun observeSortMode(): Flow<String>
     suspend fun setSortMode(mode: String)
 
+    /** 账单页顶部分段：credit（信用卡）/ periodic（周期账），记住上次选择 */
+    fun observeBillsTab(): Flow<String>
+    suspend fun setBillsTab(tab: String)
+
     /** 应用锁开关（PRD F10.1）；未设置 PIN 时无法开启 */
     fun observeLockEnabled(): Flow<Boolean>
     suspend fun setLockEnabled(enabled: Boolean)

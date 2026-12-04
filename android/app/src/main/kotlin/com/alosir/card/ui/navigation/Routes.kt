@@ -22,6 +22,11 @@ object Routes {
 
     // 金额操作已改为详情页内浮层（SlideUpSheet），不再使用独立路由
 
+    // 周期账（贷款账单 / 通用周期账单）
+    const val PERIODIC_DETAIL = "periodic/{billId}"
+    const val PERIODIC_LOAN_FORM = "periodic/loan/form?billId={billId}"
+    const val PERIODIC_RECURRING_FORM = "periodic/recurring/form?billId={billId}"
+
     // 实时卡面识别（CameraX + ML Kit）
     const val SCAN = "scan"
 
@@ -35,5 +40,8 @@ object Routes {
     fun groupForm(groupId: Long? = null) =
         if (groupId == null) "group/form?groupId=-1" else "group/form?groupId=$groupId"
     fun billHistory(groupId: Long) = "history/$groupId"
+    fun periodicDetail(billId: Long) = "periodic/$billId"
+    fun periodicLoanForm(billId: Long = -1L) = "periodic/loan/form?billId=$billId"
+    fun periodicRecurringForm(billId: Long = -1L) = "periodic/recurring/form?billId=$billId"
     fun icons(select: Boolean = false) = "icons?select=$select"
 }

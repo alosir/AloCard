@@ -24,7 +24,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -40,23 +39,33 @@ import com.alosir.card.ui.components.BankLedgerRow
 import com.alosir.card.ui.components.BillState
 import com.alosir.card.ui.components.DueState
 import com.alosir.card.ui.components.EmptyState
+import com.alosir.card.ui.screen.periodic.PeriodicListContent
+import com.alosir.card.ui.screen.periodic.PeriodicListViewModel
+import com.alosir.card.ui.screen.periodic.PeriodicTypeSheet
 import com.alosir.card.ui.theme.AloCardTheme
 import com.alosir.card.ui.theme.tabColorFor
 
 /**
- * 账单页 · v2。
- * 按银行名称呈现账单（同银行多卡合并出账），不再区分「账单组 / 逐卡账单」。
- * 按还款日升序；点击行进银行账单详情。
+ * 账单页 · v3。
+ * 顶部分段「信用卡 | 周期账」（记住上次选择）：
+ * 信用卡 = 按银行呈现（同银行多卡合并出账）；周期账 = 贷款账单与通用周期账单。
  */
 @Composable
 fun GroupListScreen(
     onGroupClick: (Long) -> Unit,
     onAddCard: () -> Unit,
+    onPeriodicClick: (Long) -> Unit = {},
+    onAddLoan: () -> Unit = {},
+    onAddRecurring: () -> Unit = {},
     viewModel: GroupListViewModel = hiltViewModel(),
+    periodicViewModel: PeriodicListViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
+    val tab by viewModel.billsTab.collectAsStateWithLifecycle()
+    val periodicUi by periodicViewModel.uiState.collectAsStateWithLifecycle()
     val colors = AloCardTheme.colors
     var showAddBill by remember { mutableStateOf(false) }
+    var showPeriodicType by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -78,20 +87,22 @@ fun GroupListScreen(
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "${ui.rows.size} 个",
+                    if (tab == "periodic") "${periodicUi.active.size} 个" else "${ui.rows.size} 个",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },
         floatingActionButton = {
-            // 「+」= 添加账单（补录最近一期未录入的账单），不是添加卡片
+            // 「+」：信用卡段 = 添加账单（补录）；周期账段 = 选择类型（贷款/周期）
             Box(
                 Modifier
                     .size(54.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(goldBrush())
-                    .clickable { showAddBill = true },
+                    .clickable {
+                        if (tab == "periodic") showPeriodicType = true else showAddBill = true
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Default.Add, contentDescription = "添加账单", tint = colors.onGold)
@@ -99,7 +110,13 @@ fun GroupListScreen(
         },
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
-            if (ui.rows.isEmpty() && !ui.loading) {
+            if (tab == "periodic") {
+                PeriodicListContent(
+                    ui = periodicUi,
+                    onBillClick = onPeriodicClick,
+                    onAdd = { showPeriodicType = true },
+                )
+            } else if (ui.rows.isEmpty() && !ui.loading) {
                 EmptyState(
                     title = "还没有账单",
                     description = "添加第一张信用卡时会自动创建银行账单。",
@@ -108,6 +125,12 @@ fun GroupListScreen(
                 )
             } else {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 4.dp)) {
+                    item {
+                        BillsTabSegment(
+                            tab = tab,
+                            onSelect = viewModel::setBillsTab,
+                        )
+                    }
                     items(ui.rows, key = { it.groupId }) { row ->
                         val outstanding = row.billAmountCents?.let { (it - row.paidAmountCents).coerceAtLeast(0L) }
                         val nextBillDate = row.nextBillDate
@@ -120,7 +143,6 @@ fun GroupListScreen(
                                 // 已结清：显示「本期已还清」，右侧改为下期出账日
                                 leftMain = "本期已还清"
                                 rightText = nextBillDate?.let { next ->
-                                    val days = java.time.temporal.ChronoUnit.DAYS.between(row.billDate, next).toInt()
                                     val dayCount = java.time.temporal.ChronoUnit.DAYS.between(
                                         com.alosir.card.domain.util.DateProvider.today(), next,
                                     ).toInt()
@@ -176,5 +198,57 @@ fun GroupListScreen(
         com.alosir.card.ui.common.SlideUpSheet(onDismiss = { showAddBill = false }) {
             AddBillSheet(onDismiss = { showAddBill = false }, onAddCard = onAddCard)
         }
+    }
+    // 周期账类型选择弹窗
+    if (showPeriodicType) {
+        com.alosir.card.ui.common.SlideUpSheet(onDismiss = { showPeriodicType = false }) {
+            PeriodicTypeSheet(
+                onLoan = {
+                    showPeriodicType = false
+                    onAddLoan()
+                },
+                onRecurring = {
+                    showPeriodicType = false
+                    onAddRecurring()
+                },
+            )
+        }
+    }
+}
+
+/** 顶部分段「信用卡 | 周期账」：与 ChoiceChip 同族的纸感分段控件 */
+@Composable
+private fun BillsTabSegment(tab: String, onSelect: (String) -> Unit) {
+    val colors = AloCardTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.paperSunken)
+            .padding(3.dp),
+    ) {
+        SegmentItem("信用卡", tab != "periodic", Modifier.weight(1f)) { onSelect("credit") }
+        SegmentItem("周期账", tab == "periodic", Modifier.weight(1f)) { onSelect("periodic") }
+    }
+}
+
+@Composable
+private fun SegmentItem(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = AloCardTheme.colors
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (selected) colors.paperRaised else androidx.compose.ui.graphics.Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) colors.goldText else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

@@ -18,12 +18,15 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 
 data class DueWidgetRow(
+    /** 信用卡账单组 id；周期账行用 -1 并填 periodicBillId */
+    val groupId: Long,
     val bankName: String,
     val logoKey: String? = null,
     val customLogoPath: String? = null,
     val label: String,
     val amountCents: Long,
-    val groupId: Long,
+    /** 周期账 id；信用卡行用 -1 */
+    val periodicBillId: Long = -1L,
 )
 
 class DueBillsWidgetReceiver : AppWidgetProvider() {
@@ -99,11 +102,16 @@ class DueBillsWidgetReceiver : AppWidgetProvider() {
                     setTextViewText(R.id.due_amount, Money.format(row.amountCents))
                     val intent = Intent(context, MainActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        putExtra(MainActivity.EXTRA_GROUP_ID, row.groupId)
+                        if (row.periodicBillId > 0) {
+                            putExtra(MainActivity.EXTRA_PERIODIC_BILL_ID, row.periodicBillId)
+                        } else {
+                            putExtra(MainActivity.EXTRA_GROUP_ID, row.groupId)
+                        }
                     }
                     val pending = android.app.PendingIntent.getActivity(
                         context,
-                        row.groupId.toInt(),
+                        if (row.periodicBillId > 0) row.periodicBillId.toInt() + 500_000
+                        else row.groupId.toInt(),
                         intent,
                         android.app.PendingIntent.FLAG_UPDATE_CURRENT or
                             android.app.PendingIntent.FLAG_IMMUTABLE,

@@ -296,4 +296,104 @@ object DateEngine {
         }
         return billDate.plusDays(normalizeOffset(dueOffsetDays).toLong())
     }
+
+    // ---------- 周期账（贷款分期 / 通用周期账单） ----------
+
+    /** 分期视图状态：未出账 */
+    const val INSTALLMENT_NOT_BILLED = "not_billed"
+
+    /** 分期视图状态：待还（含到期当天） */
+    const val INSTALLMENT_DUE = "due"
+
+    /** 分期视图状态：已还清 */
+    const val INSTALLMENT_SETTLED = "settled"
+
+    /** 分期视图状态：逾期 */
+    const val INSTALLMENT_OVERDUE = "overdue"
+
+    /** 周期账出账日间隔月数取值范围（产品规则：每月 或 每 N 个月，N 为 1–36） */
+    const val MIN_INTERVAL_MONTHS = 1
+    const val MAX_INTERVAL_MONTHS = 36
+
+    /**
+     * 分期视图状态（贷款分期与通用周期账共用）：
+     * 已还清优先；出账日非空且未开放（出账日当天或未来）→ 未出账；
+     * 出账日为 null 不按未出账处理；还款日 < 参考日 → 逾期；其余 → 待还（含到期当天）。
+     */
+    fun installmentState(
+        billingDate: LocalDate?,
+        dueDate: LocalDate,
+        paid: Boolean,
+        refDate: Any?,
+    ): String {
+        if (paid) return INSTALLMENT_SETTLED
+        val ref = parseRefDate(refDate)
+        if (billingDate != null && !isBillEntryOpen(billingDate, ref)) return INSTALLMENT_NOT_BILLED
+        if (dueDate.isBefore(ref)) return INSTALLMENT_OVERDUE
+        return INSTALLMENT_DUE
+    }
+
+    /** 校验并归一化间隔月数：1–36 的整数 */
+    fun normalizeIntervalMonths(intervalMonths: Int?): Int {
+        requireNotNull(intervalMonths) { "intervalMonths 不能为 null" }
+        require(intervalMonths in MIN_INTERVAL_MONTHS..MAX_INTERVAL_MONTHS) {
+            "intervalMonths 必须落在 $MIN_INTERVAL_MONTHS–$MAX_INTERVAL_MONTHS，收到 $intervalMonths"
+        }
+        return intervalMonths
+    }
+
+    /**
+     * 通用周期账首期出账日：满足 date >= refDate 的最近一个 cadence 日。
+     * cadence 锚定参考日所在月：当月日（钳制后）>= 参考日取当月，否则按间隔月数推进。
+     */
+    fun firstRecurringBillingDate(dayOfMonth: Int, intervalMonths: Int, refDate: Any?): LocalDate {
+        val day = normalizeBillingDay(dayOfMonth)
+        val interval = normalizeIntervalMonths(intervalMonths)
+        val ref = parseRefDate(refDate)
+        val sameMonth = billingDateOf(day, ref)
+        if (!sameMonth.isBefore(ref)) return sameMonth
+        return billingDateOf(day, ref.plusMonths(interval.toLong()))
+    }
+
+    /**
+     * 第 index 期出账日（index 从 0 起）：首期的年月 + index×间隔月，再把出账日钳制进目标月。
+     * 必须按目标月钳制而非在上期日期上累加，否则 1 月 31 日会漂移成 2 月 28 日后再也回不到 31 日。
+     */
+    fun recurringBillingDateAt(
+        firstDate: Any?,
+        dayOfMonth: Int,
+        intervalMonths: Int,
+        index: Int,
+    ): LocalDate {
+        val first = parseRefDate(firstDate)
+        val day = normalizeBillingDay(dayOfMonth)
+        val interval = normalizeIntervalMonths(intervalMonths)
+        require(index >= 0) { "index 必须是非负整数，收到 $index" }
+        val target = first.plusMonths((index * interval).toLong())
+        return billingDateOf(day, target)
+    }
+
+    /**
+     * 参考日所处的期序号（最大 index 使第 index 期出账日 <= refDate）；
+     * 首期尚未到来返回 -1。cadence 严格递增，至多需要一次回退。
+     */
+    fun currentRecurringIndex(
+        firstDate: Any?,
+        dayOfMonth: Int,
+        intervalMonths: Int,
+        refDate: Any?,
+    ): Int {
+        val first = parseRefDate(firstDate)
+        val day = normalizeBillingDay(dayOfMonth)
+        val interval = normalizeIntervalMonths(intervalMonths)
+        val ref = parseRefDate(refDate)
+        val diffMonths =
+            (ref.year * 12 + ref.monthValue) - (first.year * 12 + first.monthValue)
+        var index = Math.floorDiv(diffMonths, interval)
+        if (index < 0) return -1
+        if (recurringBillingDateAt(first, day, interval, index).isAfter(ref)) {
+            index -= 1
+        }
+        return index
+    }
 }

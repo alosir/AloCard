@@ -3,6 +3,7 @@ package com.alosir.card.sub.work
 import android.content.Context
 import com.alosir.card.domain.DateEngine
 import com.alosir.card.domain.repository.BillingGroupRepository
+import com.alosir.card.domain.repository.PeriodicBillRepository
 import com.alosir.card.domain.util.DateProvider
 import com.alosir.card.domain.util.Money
 import com.alosir.card.sub.notification.AppNotifier
@@ -27,6 +28,7 @@ import javax.inject.Singleton
 class DailySurfacesRefresher @Inject constructor(
     @ApplicationContext private val context: Context,
     private val billingGroups: BillingGroupRepository,
+    private val periodicBills: PeriodicBillRepository,
     private val notifier: AppNotifier,
     private val icons: com.alosir.card.data.icon.IconRepository,
 ) {
@@ -68,29 +70,76 @@ class DailySurfacesRefresher @Inject constructor(
             }
             DueEntry(dueDays, outstanding, group.id, group.name, group.logoKey, customPath)
         }
-        val dueRows = dueEntries
-            .sortedWith(compareBy({ if (it.dueDays < 0) 0 else 1 }, { it.dueDays }))
-            .map { entry ->
-                val label = when {
-                    entry.dueDays < 0 -> "逾期"
-                    entry.dueDays == 0 -> "今天"
-                    entry.dueDays == 1 -> "明天"
-                    entry.dueDays == 2 -> "后天"
-                    else -> "${entry.dueDays}天后"
-                }
-                com.alosir.card.widget.DueWidgetRow(
-                    bankName = entry.bankName,
-                    logoKey = entry.logoKey,
-                    customLogoPath = entry.customLogoPath,
-                    label = "${entry.bankName} · $label",
-                    amountCents = entry.outstandingCents,
-                    groupId = entry.groupId,
-                )
+        // 周期账：每个进行中账单取最近一个未还期（金额已知），与信用卡按同一口径混排（Q19）
+        data class PeriodicDueEntry(
+            val dueDays: Int,
+            val amountCents: Long,
+            val billId: Long,
+            val name: String,
+            val periodNo: Int,
+            val orgName: String?,
+            val logoKey: String?,
+            val customLogoPath: String?,
+        )
+        val periodicDetails = periodicBills.observeList().first()
+        val periodicEntries = periodicDetails.mapNotNull { d ->
+            if (d.bill.isArchived) return@mapNotNull null
+            val next = d.installments.filter { !it.paid && it.amountCents != null }
+                .minByOrNull { it.dueDate } ?: return@mapNotNull null
+            val days = java.time.temporal.ChronoUnit.DAYS.between(today, next.dueDate).toInt()
+            val customPath = d.bill.logoKey?.takeIf { it.startsWith("custom:") }?.let {
+                icons.getIcon(it.removePrefix("custom:"))?.croppedPath
             }
+            PeriodicDueEntry(
+                dueDays = days,
+                amountCents = next.amountCents!!,
+                billId = d.bill.id,
+                name = d.bill.name,
+                periodNo = next.periodNo,
+                orgName = d.bill.orgName,
+                logoKey = d.bill.logoKey,
+                customLogoPath = customPath,
+            )
+        }
+
+        fun dueLabel(days: Int) = when {
+            days < 0 -> "逾期"
+            days == 0 -> "今天"
+            days == 1 -> "明天"
+            days == 2 -> "后天"
+            else -> "${days}天后"
+        }
+
+        val dueRows = (
+            dueEntries.map { entry ->
+                Triple(entry.dueDays, entry.outstandingCents,
+                    com.alosir.card.widget.DueWidgetRow(
+                        bankName = entry.bankName,
+                        logoKey = entry.logoKey,
+                        customLogoPath = entry.customLogoPath,
+                        label = "${entry.bankName} · ${dueLabel(entry.dueDays)}",
+                        amountCents = entry.outstandingCents,
+                        groupId = entry.groupId,
+                    ))
+            } + periodicEntries.map { entry ->
+                Triple(entry.dueDays, entry.amountCents,
+                    com.alosir.card.widget.DueWidgetRow(
+                        bankName = entry.orgName ?: entry.name,
+                        logoKey = entry.logoKey,
+                        customLogoPath = entry.customLogoPath,
+                        label = "${entry.name} · 第${entry.periodNo}期 · ${dueLabel(entry.dueDays)}",
+                        amountCents = entry.amountCents,
+                        groupId = -1L,
+                        periodicBillId = entry.billId,
+                    ))
+            }
+            )
+            .sortedWith(compareBy({ if (it.first < 0) 0 else 1 }, { it.first }))
+            .map { it.third }
         com.alosir.card.widget.DueBillsWidgetReceiver.render(
             context,
             dueRows,
-            dueEntries.sumOf { it.outstandingCents },
+            dueEntries.sumOf { it.outstandingCents } + periodicEntries.sumOf { it.amountCents },
         )
 
         // 2. 常驻通知：有临近到期 → 还款提醒内容；否则 → 免息期建议（DESIGN.md 5.9）
@@ -107,8 +156,19 @@ class DailySurfacesRefresher @Inject constructor(
             "${group.name} · $dueText · 待还 $outstanding"
         }
 
-        if (dueLines.isNotEmpty()) {
-            notifier.updatePersistentNotification(AppNotifier.PersistentContent.DueAlerts(dueLines))
+        val periodicDueLines = periodicDetails.mapNotNull { d ->
+            if (d.bill.isArchived) return@mapNotNull null
+            val next = d.installments.filter { !it.paid && it.amountCents != null }
+                .minByOrNull { it.dueDate } ?: return@mapNotNull null
+            val days = java.time.temporal.ChronoUnit.DAYS.between(today, next.dueDate).toInt()
+            if (days > 0) return@mapNotNull null
+            val dueText = if (days == 0) "今天还款" else "已逾期 ${-days} 天"
+            "${d.bill.name} · 第 ${next.periodNo} 期 · $dueText · 待还 ${Money.format(next.amountCents!!)}"
+        }
+        val allDueLines = dueLines + periodicDueLines
+
+        if (allDueLines.isNotEmpty()) {
+            notifier.updatePersistentNotification(AppNotifier.PersistentContent.DueAlerts(allDueLines))
         } else {
             val weekday = "一二三四五六日"
             val todayLabel = "${today.monthValue}/${today.dayOfMonth} 周${weekday[today.dayOfWeek.value - 1]}"

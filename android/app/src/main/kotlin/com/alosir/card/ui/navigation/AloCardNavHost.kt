@@ -32,6 +32,7 @@ import com.alosir.card.ui.screen.settings.SettingsScreen
 @Composable
 fun AloCardNavHost(
     launchGroupId: Long = -1L,
+    launchPeriodicBillId: Long = -1L,
     launchAmountEntry: Boolean = false,
     navController: NavHostController = rememberNavController(),
 ) {
@@ -42,6 +43,13 @@ fun AloCardNavHost(
     LaunchedEffect(launchGroupId) {
         if (launchGroupId > 0) {
             navController.navigate(Routes.cardDetail(launchGroupId))
+        }
+    }
+
+    // 通知/组件点击直达周期账详情
+    LaunchedEffect(launchPeriodicBillId) {
+        if (launchPeriodicBillId > 0) {
+            navController.navigate(Routes.periodicDetail(launchPeriodicBillId))
         }
     }
 
@@ -126,6 +134,54 @@ fun AloCardNavHost(
                 GroupListScreen(
                     onGroupClick = { navController.navigate(Routes.groupDetail(it)) },
                     onAddCard = { navController.navigate(Routes.ADD_CARD) },
+                    onPeriodicClick = { navController.navigate(Routes.periodicDetail(it)) },
+                    onAddLoan = { navController.navigate(Routes.periodicLoanForm()) },
+                    onAddRecurring = { navController.navigate(Routes.periodicRecurringForm()) },
+                )
+            }
+            composable(
+                Routes.PERIODIC_DETAIL,
+                arguments = listOf(navArgument("billId") { type = NavType.LongType }),
+            ) { entry ->
+                val billId = entry.arguments?.getLong("billId") ?: -1L
+                com.alosir.card.ui.screen.periodic.PeriodicDetailScreen(
+                    billId = billId,
+                    onBack = { navController.popBackStack() },
+                    onEdit = { id, isLoan ->
+                        // 编辑基础信息：贷款与周期账各有表单
+                        if (isLoan) navController.navigate(Routes.periodicLoanForm(id))
+                        else navController.navigate(Routes.periodicRecurringForm(id))
+                    },
+                )
+            }
+            composable(
+                Routes.PERIODIC_LOAN_FORM,
+                arguments = listOf(navArgument("billId") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                }),
+            ) { entry ->
+                val billId = entry.arguments?.getLong("billId") ?: -1L
+                com.alosir.card.ui.screen.periodic.LoanFormScreen(
+                    billId = billId,
+                    onBack = { navController.popBackStack() },
+                    onSaved = { navController.popBackStack() },
+                    onPickIcon = { navController.navigate(Routes.icons(true)) },
+                )
+            }
+            composable(
+                Routes.PERIODIC_RECURRING_FORM,
+                arguments = listOf(navArgument("billId") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                }),
+            ) { entry ->
+                val billId = entry.arguments?.getLong("billId") ?: -1L
+                com.alosir.card.ui.screen.periodic.RecurringFormScreen(
+                    billId = billId,
+                    onBack = { navController.popBackStack() },
+                    onSaved = { navController.popBackStack() },
+                    onPickIcon = { navController.navigate(Routes.icons(true)) },
                 )
             }
             composable(Routes.SETTINGS) {

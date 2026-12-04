@@ -20,6 +20,13 @@ class SettingsRepositoryImpl @Inject constructor(
         dao.put(AppSettingsEntity(KEY_SORT_MODE, mode))
     }
 
+    override fun observeBillsTab(): Flow<String> =
+        dao.observe(KEY_BILLS_TAB).map { it ?: "credit" }
+
+    override suspend fun setBillsTab(tab: String) {
+        dao.put(AppSettingsEntity(KEY_BILLS_TAB, tab))
+    }
+
     override fun observeLockEnabled(): Flow<Boolean> =
         dao.observe(KEY_LOCK_ENABLED).map { it == "true" }
 
@@ -52,6 +59,7 @@ class SettingsRepositoryImpl @Inject constructor(
         const val SORT_DUE = "due"
 
         private const val KEY_SORT_MODE = "sort_mode"
+        private const val KEY_BILLS_TAB = "bills_tab"
         private const val KEY_LOCK_ENABLED = "lock_enabled"
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_BIN_SNAPSHOT = "bin_table_snapshot"

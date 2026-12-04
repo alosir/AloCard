@@ -13,6 +13,7 @@ import com.alosir.card.domain.repository.BillingGroupRepository
 import com.alosir.card.domain.repository.BillRepository
 import com.alosir.card.domain.repository.CardRepository
 import com.alosir.card.domain.repository.NotificationLogRepository
+import com.alosir.card.domain.repository.PeriodicBillRepository
 import com.alosir.card.domain.util.DateProvider
 import com.alosir.card.domain.util.Money
 import com.alosir.card.sub.notification.AppNotifier
@@ -52,6 +53,7 @@ class DailyReminderWorker(
         fun cards(): CardRepository
         fun log(): NotificationLogRepository
         fun notifier(): AppNotifier
+        fun periodicBills(): PeriodicBillRepository
     }
 
     override suspend fun doWork(): Result {
@@ -61,6 +63,7 @@ class DailyReminderWorker(
         )
         // 先补齐账单期，再扫描——否则长期未开后首次运行会漏判
         ep.bills().syncBillPeriods()
+        ep.periodicBills().syncRecurringPeriods()
 
         val today = DateProvider.today()
         val todayEpoch = today.toEpochDay()
@@ -72,6 +75,7 @@ class DailyReminderWorker(
             scanEntryHint(group, today, todayEpoch, now, ep)
         }
         scanCardExpiry(groups, today, todayEpoch, now, ep)
+        scanPeriodic(today, todayEpoch, now, ep)
 
         // 自续期：下一个本地 09:00
         AloCardWorkManager.scheduleNextReminder(applicationContext)
@@ -133,6 +137,67 @@ class DailyReminderWorker(
             NotificationLogRepository.KIND_ENTRY_HINT, group.id, billDate, todayEpoch, now,
         )
         ep.notifier().notifyBillEntry(group.id, group.name)
+    }
+
+    /**
+     * 周期账提醒（docs/周期账-需求定稿.md §6）：
+     * 每一期按全局规则（前 3 天 / 前 1 天 / 当天）提醒；通用周期账可变金额期出账后引导录入。
+     * 幂等台账 kind 独立（periodic_*），group_id = 周期账 id，bill_date = 该期还款日 epochDay。
+     */
+    private suspend fun scanPeriodic(
+        today: LocalDate,
+        todayEpoch: Long,
+        now: Long,
+        ep: ReminderEntryPoint,
+    ) {
+        val details = ep.periodicBills().observeList().first()
+        for (d in details) {
+            if (d.bill.isArchived) continue
+            for (inst in d.installments) {
+                if (inst.paid) continue
+                val dueDays = java.time.temporal.ChronoUnit.DAYS.between(today, inst.dueDate).toInt()
+
+                // 还款三段提醒（金额已知才提醒；待录入期走录入引导）
+                if (inst.amountCents != null) {
+                    val kind = when (dueDays) {
+                        3 -> NotificationLogRepository.KIND_PERIODIC_REPAY_D3
+                        1 -> NotificationLogRepository.KIND_PERIODIC_REPAY_D1
+                        0 -> NotificationLogRepository.KIND_PERIODIC_REPAY_D0
+                        else -> null
+                    }
+                    if (kind != null) {
+                        val billDate = inst.dueDate.toEpochDay()
+                        if (!ep.log().hasBeenSent(kind, d.bill.id, billDate, todayEpoch)) {
+                            ep.log().logSent(kind, d.bill.id, billDate, todayEpoch, now)
+                            val dueText = if (dueDays == 0) "今天还款" else "$dueDays 天后还款"
+                            ep.notifier().notifyPeriodicRepayment(
+                                d.bill.id,
+                                "${d.bill.name} · 第 ${inst.periodNo} 期",
+                                dueText,
+                                Money.format(inst.amountCents),
+                            )
+                        }
+                    }
+                } else {
+                    // 可变金额期：已出账（出账日次日）且未录入 → 录入引导，每期一次
+                    val billing = inst.billingDate
+                    if (billing != null && billing.isBefore(today)) {
+                        val billDate = inst.dueDate.toEpochDay()
+                        if (!ep.log().hasBeenSent(
+                                NotificationLogRepository.KIND_PERIODIC_ENTRY_HINT,
+                                d.bill.id, billDate, todayEpoch,
+                            )
+                        ) {
+                            ep.log().logSent(
+                                NotificationLogRepository.KIND_PERIODIC_ENTRY_HINT,
+                                d.bill.id, billDate, todayEpoch, now,
+                            )
+                            ep.notifier().notifyPeriodicEntry(d.bill.id, d.bill.name)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /** 卡片到期提醒（PRD F7.3）：有效期月份最后一天往前推 30 天，每张卡一次 */

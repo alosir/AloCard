@@ -28,6 +28,15 @@ const {
   cycleLength,
   validateOffset,
   groupCompleteness,
+  isBillEntryOpen,
+  installmentState,
+  INSTALLMENT_NOT_BILLED,
+  INSTALLMENT_DUE,
+  INSTALLMENT_SETTLED,
+  INSTALLMENT_OVERDUE,
+  firstRecurringBillingDate,
+  recurringBillingDateAt,
+  currentRecurringIndex,
 } = require('./dateEngine');
 
 /** 把 Date 格式化为本地日历日 'YYYY-MM-DD' */
@@ -366,4 +375,75 @@ test('跨时区与夏令时回归｜天数差按日历日计算，不受夏令�
   assert.equal(sh.nextFromOffset, '2026-4-5');
   assert.equal(sh.cycle, 28);
   assert.equal(sh.due, 2);
+});
+
+// ---------------------------------------------------------------------------
+// 周期账（贷款分期 / 通用周期账单）
+// 规则来源：docs/周期账-需求定稿.md。出账日 null 的分期不按「未出账」处理。
+// ---------------------------------------------------------------------------
+
+test('账单开放｜账单日当天不开放，次日才开放', () => {
+  assert.equal(isBillEntryOpen('2026-03-05', '2026-03-06'), true);
+  assert.equal(isBillEntryOpen('2026-03-05', '2026-03-05'), false);
+  assert.equal(isBillEntryOpen('2026-03-06', '2026-03-05'), false);
+});
+
+test('分期状态｜已还清优先于一切日期', () => {
+  assert.equal(installmentState('2026-01-15', '2026-02-03', true, '2026-01-01'), INSTALLMENT_SETTLED);
+  assert.equal(installmentState(null, '2026-02-03', true, '2026-03-01'), INSTALLMENT_SETTLED);
+});
+
+test('分期状态｜出账日当天仍未出账，次日转待还', () => {
+  assert.equal(installmentState('2026-02-03', '2026-03-03', false, '2026-02-03'), INSTALLMENT_NOT_BILLED);
+  assert.equal(installmentState('2026-02-03', '2026-03-03', false, '2026-02-04'), INSTALLMENT_DUE);
+});
+
+test('分期状态｜出账日为 null 时按还款日判定', () => {
+  assert.equal(installmentState(null, '2026-03-03', false, '2026-02-01'), INSTALLMENT_DUE);
+  assert.equal(installmentState(null, '2026-03-03', false, '2026-03-04'), INSTALLMENT_OVERDUE);
+});
+
+test('分期状态｜到期当天为待还，次日为逾期', () => {
+  assert.equal(installmentState('2026-02-03', '2026-03-03', false, '2026-03-03'), INSTALLMENT_DUE);
+  assert.equal(installmentState('2026-02-03', '2026-03-03', false, '2026-03-04'), INSTALLMENT_OVERDUE);
+});
+
+test('分期状态｜出账日在未来即为未出账（即使还款日更近）', () => {
+  assert.equal(installmentState('2026-03-01', '2026-02-20', false, '2026-02-10'), INSTALLMENT_NOT_BILLED);
+});
+
+test('周期出账日｜首期取 ≥ 参考日的最近 cadence 日', () => {
+  // 当月日已过 → 下月
+  assert.equal(ymd(firstRecurringBillingDate(1, 1, '2026-06-15')), '2026-07-01');
+  // 当月日未到 → 当月
+  assert.equal(ymd(firstRecurringBillingDate(20, 1, '2026-06-15')), '2026-06-20');
+  // 当天 → 当天
+  assert.equal(ymd(firstRecurringBillingDate(20, 1, '2026-06-20')), '2026-06-20');
+  // 月末钳制：2 月无 31 日取 28
+  assert.equal(ymd(firstRecurringBillingDate(31, 1, '2026-02-10')), '2026-02-28');
+  // 每 3 个月：当月 15 日已过 → +3 月
+  assert.equal(ymd(firstRecurringBillingDate(15, 3, '2026-06-20')), '2026-09-15');
+});
+
+test('周期出账日｜按期平移以目标月钳制，不漂移', () => {
+  // 首期 2026-01-31，每月：2 月钳到 28，3 月必须回到 31
+  assert.equal(ymd(recurringBillingDateAt('2026-01-31', 31, 1, 1)), '2026-02-28');
+  assert.equal(ymd(recurringBillingDateAt('2026-01-31', 31, 1, 2)), '2026-03-31');
+  // 每 2 个月
+  assert.equal(ymd(recurringBillingDateAt('2026-06-20', 20, 2, 3)), '2026-12-20');
+});
+
+test('周期出账日｜当前期序号（首期前为 -1）', () => {
+  assert.equal(currentRecurringIndex('2026-07-01', 1, 1, '2026-06-15'), -1);
+  assert.equal(currentRecurringIndex('2026-07-01', 1, 1, '2026-07-01'), 0);
+  assert.equal(currentRecurringIndex('2026-07-01', 1, 1, '2026-08-15'), 1);
+  // 月末钳制序列：ref 03-30 → 第 1 期（02-28）；ref 03-31 → 第 2 期
+  assert.equal(currentRecurringIndex('2026-01-31', 31, 1, '2026-03-30'), 1);
+  assert.equal(currentRecurringIndex('2026-01-31', 31, 1, '2026-03-31'), 2);
+});
+
+test('周期出账日｜间隔月数校验（1–36 正整数）', () => {
+  assert.throws(() => firstRecurringBillingDate(1, 0, '2026-06-15'), RangeError);
+  assert.throws(() => firstRecurringBillingDate(1, 37, '2026-06-15'), RangeError);
+  assert.throws(() => firstRecurringBillingDate(1, 1.5, '2026-06-15'), RangeError);
 });

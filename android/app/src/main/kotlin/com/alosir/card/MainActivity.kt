@@ -31,6 +31,9 @@ class MainActivity : FragmentActivity() {
     lateinit var billingGroups: com.alosir.card.domain.repository.BillingGroupRepository
 
     @Inject
+    lateinit var periodicBills: com.alosir.card.domain.repository.PeriodicBillRepository
+
+    @Inject
     lateinit var security: SecurityManager
 
     @Inject
@@ -52,10 +55,17 @@ class MainActivity : FragmentActivity() {
                 runCatching { refresher.refresh() }
             }
         }
+        // 周期账数据变化同样触发信息位刷新（组件 / 常驻通知）
+        lifecycleScope.launch {
+            periodicBills.observeList().collect {
+                runCatching { refresher.refresh() }
+            }
+        }
 
         setContent {
             AloCardTheme {
                 val startGroupId = intent.getLongExtra(EXTRA_GROUP_ID, -1L)
+                val startPeriodicBillId = intent.getLongExtra(EXTRA_PERIODIC_BILL_ID, -1L)
                 val startAmountEntry = intent.getBooleanExtra(EXTRA_OPEN_AMOUNT_ENTRY, false)
                 val lockEnabled by remember { settings.observeLockEnabled() }
                     .collectAsState(initial = false)
@@ -67,12 +77,14 @@ class MainActivity : FragmentActivity() {
                     AppLockGate(security = security, biometricEnabled = biometricEnabled) {
                         AloCardNavHost(
                             launchGroupId = startGroupId,
+                            launchPeriodicBillId = startPeriodicBillId,
                             launchAmountEntry = startAmountEntry,
                         )
                     }
                 } else {
                     AloCardNavHost(
                             launchGroupId = startGroupId,
+                            launchPeriodicBillId = startPeriodicBillId,
                             launchAmountEntry = startAmountEntry,
                         )
                 }
@@ -116,6 +128,9 @@ class MainActivity : FragmentActivity() {
     companion object {
         /** 通知点击直达的账单组 id（AppNotifier 注入） */
         const val EXTRA_GROUP_ID = "com.alosir.card.extra.GROUP_ID"
+
+        /** 通知/组件点击直达的周期账 id（AppNotifier 与近期待还组件注入） */
+        const val EXTRA_PERIODIC_BILL_ID = "com.alosir.card.extra.PERIODIC_BILL_ID"
         const val EXTRA_OPEN_AMOUNT_ENTRY = "com.alosir.card.extra.OPEN_AMOUNT_ENTRY"
 
         /** 会话有效期：后台超过 5 分钟需重新验证（PRD F10.2 规则 1） */
