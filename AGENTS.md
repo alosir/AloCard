@@ -25,6 +25,9 @@ bash scripts/release.sh <versionName> <versionCode>   # 如：release.sh 1.1.0 2
 
 ## 官网与阿里云镜像（每次发版自动同步）
 
+- **新功能必更三处（长期规则）**：每次新增功能或发版时，必须同步更新 ① 根 `README.md` 功能清单、
+  ② 官网 `website/index.html`（本地维护，不入库）、③ `CHANGELOG.md`。
+  官网改完运行 `bash scripts/deploy-website.sh` 上线；发版时 `release.sh` 会自动部署，无需重复执行。
 - 官网源码在本地 `website/`（**不入库**，已 gitignore），线上地址 <https://card.alosir.com>，
   托管在阿里云 ECS `i-0jl74tl0h58wis1uui3i` 的 `/var/www/card`（Apache vhost `card.alosir.com.conf`，
   `/download/` 为 APK 直链目录）。域名 `card.allosir.com` 在 vhost 中兼容保留（该域名尚未注册）。
