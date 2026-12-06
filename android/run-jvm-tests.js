@@ -1,13 +1,15 @@
 /**
  * Android 工程的 JVM 侧构建与测试脚本。
  *
- * 本工程没有 Android SDK / Gradle，无法编译 APK。但领域层（DateEngine 等）
- * 不依赖 Android API，可以在 JVM 上编译并测试。
- * 本脚本负责这部分，让核心逻辑有真实的验证。
+ * 本脚本用于在无 Android SDK 的环境快速跑 domain 层 JVM 测试：
+ * 领域层（DateEngine 等）不依赖 Android API，可以在 JVM 上编译并测试，
+ * 让核心逻辑有真实的验证。完整构建请用 ./gradlew。
  *
  * 用法：
  *   node android/run-jvm-tests.js compile
  *   node android/run-jvm-tests.js test
+ *
+ * 注意：下方 LIB / JAVA 路径为本机示例，换机需调整。
  */
 const { spawnSync } = require('child_process');
 const fs = require('fs');

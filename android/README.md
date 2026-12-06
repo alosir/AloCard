@@ -31,7 +31,7 @@ app/src/main/
 ├── assets/bin-table.json          # 离线银行卡号段表
 ├── kotlin/com/alosir/card/
 │   ├── MainActivity.kt            # 入口、应用锁、信息位刷新
-│   ├── domain/                    # 日期引擎、卡号识别、OCR 解析、聚合规则
+│   ├── domain/                    # 日期引擎、卡号识别、OCR 解析、聚合规则、周期账（分期/状态/导入解析）
 │   ├── data/                      # Room、加密、备份、号段、图标存储
 │   ├── sub/                       # 通知渠道、WorkManager、每日刷新
 │   ├── widget/                    # RemoteViews 桌面组件

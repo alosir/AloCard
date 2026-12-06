@@ -4,6 +4,8 @@
 #   如：bash scripts/release.sh 1.1.0 2
 # 前置：android/keystore/alocard-release.keystore 与 keystore.properties 已就位（见 android/README.md）
 # 可选：环境变量 GITHUB_TOKEN 有效时自动创建 GitHub Release 并上传 APK；否则输出手动指引。
+# 流程：CHANGELOG 条目校验 → 更新版本号（回读校验）→ 构建 Release APK → 归档 releases/
+#       → 提交/打标签/推送 → GitHub Release → 更新官网静态回退版本号 → 同步阿里云。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,10 +17,33 @@ VERSION_NAME="$1"
 VERSION_CODE="$2"
 TAG="v${VERSION_NAME}"
 
+# 0. 前置校验：CHANGELOG.md 必须已有当前版本条目且内容非空
+#    （GitHub Release 说明与应用内「更新日志」弹窗文案均取自该段落，缺失会产生空 body 的 Release）
+if ! grep -q "^## ${TAG}" CHANGELOG.md; then
+  echo "错误：CHANGELOG.md 中找不到「## ${TAG}」条目。请先在 CHANGELOG.md 顶部补充该版本的更新内容再发版。" >&2
+  exit 1
+fi
+if [ -z "$(awk -v tag="## ${TAG}" '
+  index($0, tag) == 1 { p=1; next }
+  p && /^## / { p=0 }
+  p { print }
+' CHANGELOG.md | tr -d '[:space:]')" ]; then
+  echo "错误：CHANGELOG.md 中「## ${TAG}」条目内容为空。请补充更新内容后再发版。" >&2
+  exit 1
+fi
+echo "→ CHANGELOG 校验通过：${TAG} 条目已存在"
+
 # 1. 更新版本号（单一事实来源：android/gradle.properties）
 sed -i "s/^alocard.versionName=.*/alocard.versionName=${VERSION_NAME}/" android/gradle.properties
 sed -i "s/^alocard.versionCode=.*/alocard.versionCode=${VERSION_CODE}/" android/gradle.properties
-echo "→ 版本：versionName=${VERSION_NAME} versionCode=${VERSION_CODE}"
+# 回读校验：确认 sed 真正生效（属性名漂移或格式变化时 fail-fast，而不是带着旧版本号继续构建）
+ACTUAL_NAME=$(grep '^alocard.versionName=' android/gradle.properties | cut -d= -f2- | tr -d '[:space:]')
+ACTUAL_CODE=$(grep '^alocard.versionCode=' android/gradle.properties | cut -d= -f2- | tr -d '[:space:]')
+if [ "$ACTUAL_NAME" != "$VERSION_NAME" ] || [ "$ACTUAL_CODE" != "$VERSION_CODE" ]; then
+  echo "错误：android/gradle.properties 版本号回读校验失败（期望 ${VERSION_NAME}/${VERSION_CODE}，实际 ${ACTUAL_NAME:-空}/${ACTUAL_CODE:-空}）" >&2
+  exit 1
+fi
+echo "→ 版本：versionName=${VERSION_NAME} versionCode=${VERSION_CODE}（已回读确认）"
 
 # 2. 构建 Release APK
 echo "→ 构建 Release APK…"
@@ -71,7 +96,25 @@ else
   echo "  2) 提供有效 PAT 后重跑本脚本自动发布"
 fi
 
-# 6. 同步 APK 与官网到阿里云（card.alosir.com，每次发版必做）
+# 6. 更新官网下载按钮的静态回退版本号（website/index.html 中 id="ver"/"ver2" 两处，
+#    仅在前端 JS 拉取 latest release 失败时展示，但也必须与本次发布版本一致）
+SITE_INDEX="website/index.html"
+SITE_VER_COUNT=$(grep -cE 'id="ver2?">v[0-9.]+' "$SITE_INDEX" || true)
+if [ "$SITE_VER_COUNT" -eq 0 ]; then
+  echo "错误：$SITE_INDEX 中未找到 id=\"ver\"/\"ver2\" 的版本号文本，官网结构可能已变更，请人工核对后再发版。" >&2
+  exit 1
+fi
+sed -i -E "s/(id=\"ver2?\">)v[0-9.]+/\1v${VERSION_NAME}/g" "$SITE_INDEX"
+# 替换后校验：版本号位总数不变，且每一处都已是新版本（无旧版本残留）
+SITE_VER_TOTAL=$(grep -oE 'id="ver2?">v' "$SITE_INDEX" | wc -l | tr -d ' ')
+SITE_VER_UPDATED=$(grep -oE "id=\"ver2?\">v${VERSION_NAME}" "$SITE_INDEX" | wc -l | tr -d ' ')
+if [ "$SITE_VER_TOTAL" -ne "$SITE_VER_COUNT" ] || [ "$SITE_VER_UPDATED" -ne "$SITE_VER_COUNT" ]; then
+  echo "错误：$SITE_INDEX 版本号替换校验失败（替换前 ${SITE_VER_COUNT} 处；替换后共 ${SITE_VER_TOTAL} 处版本号，其中 ${SITE_VER_UPDATED} 处为 v${VERSION_NAME}）" >&2
+  exit 1
+fi
+echo "→ 官网回退版本号已更新为 v${VERSION_NAME}（${SITE_VER_COUNT} 处）"
+
+# 7. 同步 APK 与官网到阿里云（card.alosir.com，每次发版必做）
 echo "→ 同步 APK 与官网到阿里云…"
 if bash scripts/deploy-website.sh "$VERSION_NAME"; then
   echo "→ 阿里云镜像已更新：https://card.alosir.com/download/AloCard-latest.apk"

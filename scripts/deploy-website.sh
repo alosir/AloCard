@@ -4,11 +4,13 @@
 #   bash scripts/deploy-website.sh            # 只同步官网（website/ → /var/www/card）
 #   bash scripts/deploy-website.sh 0.2.4      # 同步官网 + releases/AloCard-v0.2.4.apk 到下载目录
 # 前置：workbench CLI 已配置凭证；website/ 为本地官网源码（不入库）。
+# 敏感配置（ECS 实例 ID）放在 scripts/local-config.sh（不入库，模板见 local-config.example.sh）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1   # 防止 Git Bash 把 /var/www 转成 Windows 路径
 
-INSTANCE="i-0jl74tl0h58wis1uui3i"
+[ -f scripts/local-config.sh ] && source scripts/local-config.sh
+INSTANCE="${ALOCARD_ECS_INSTANCE:?缺少 ECS 实例 ID：请创建 scripts/local-config.sh（模板见 scripts/local-config.example.sh）或设置 ALOCARD_ECS_INSTANCE}"
 REMOTE_DIR="/var/www/card"
 TAG="${1:-}"
 

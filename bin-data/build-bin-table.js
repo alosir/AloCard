@@ -9,8 +9,9 @@
  *
  * 输出：
  *   engine/bin-table.json
+ *   android/app/src/main/assets/bin-table.json（生成后自动同步拷贝，md5 校验一致）
  *
- * 规则（取舍见 bin-data/README.md）：
+ * 规则（取舍见 bin-data/research-bins.md）：
  *   - 只保留 6 位 BIN 与 8 位 IIN 两类可查表键；3/4/5/7/9/10 位条目当前查表顺序用不到。
  *   - 保留全部卡类型（CC/DC/SCC/PC），由 detectBank 原样返回 type，交给调用方决定是否展示。
  *   - 同一前缀的多条记录全部保留（例如 622162 同时是光大 CC/16 与北京银行 DC/19），
@@ -19,6 +20,7 @@
  * 运行：node bin-data/build-bin-table.js
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -27,6 +29,7 @@ const BIN_CSV = path.join(DATA_DIR, 'bcbc-bin-cn.csv');
 const OFFICIAL_ADDITIONS_CSV = path.join(DATA_DIR, 'bcbc-bin-cn-official-additions.csv');
 const NAME_CSV = path.join(DATA_DIR, 'bcbc-bank-names-cn.csv');
 const OUT_FILE = path.join(DATA_DIR, '..', 'engine', 'bin-table.json');
+const ANDROID_ASSETS_FILE = path.join(DATA_DIR, '..', 'android', 'app', 'src', 'main', 'assets', 'bin-table.json');
 
 /** 读 CSV，返回去掉表头与空行后的二维数组 */
 function readCsv(file) {
@@ -104,6 +107,20 @@ function stringifyTable(table) {
   return out.join('\n') + '\n';
 }
 
+/** 同步到 Android assets 并校验两副本 md5 一致（消除手工拷贝漂移） */
+function syncAndroidAssets() {
+  fs.mkdirSync(path.dirname(ANDROID_ASSETS_FILE), { recursive: true });
+  fs.copyFileSync(OUT_FILE, ANDROID_ASSETS_FILE);
+  const md5 = (file) => crypto.createHash('md5').update(fs.readFileSync(file)).digest('hex');
+  const engineMd5 = md5(OUT_FILE);
+  const assetsMd5 = md5(ANDROID_ASSETS_FILE);
+  if (engineMd5 !== assetsMd5) {
+    console.error(`  ! md5 不一致：${OUT_FILE}=${engineMd5}，${ANDROID_ASSETS_FILE}=${assetsMd5}`);
+    process.exit(1);
+  }
+  console.log(`  已同步 ${ANDROID_ASSETS_FILE}（md5 ${engineMd5} 一致）`);
+}
+
 function main() {
   const binRows = readCsv(BIN_CSV);
   const additionRows = fs.existsSync(OFFICIAL_ADDITIONS_CSV)
@@ -168,6 +185,8 @@ function main() {
   } else {
     console.log('  所有银行代码均有中文名');
   }
+
+  syncAndroidAssets();
 }
 
 main();
