@@ -2,6 +2,7 @@ package com.alosir.card.ui.screen.periodic
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.alosir.card.domain.BillListSorting
 import com.alosir.card.domain.DateEngine
 import com.alosir.card.domain.PeriodicBillStatus
 import com.alosir.card.domain.PeriodicViewState
@@ -10,6 +11,7 @@ import com.alosir.card.domain.repository.PeriodicBillRepository
 import com.alosir.card.domain.util.Money
 import com.alosir.card.ui.components.BillState
 import com.alosir.card.ui.components.DueState
+import com.alosir.card.ui.screen.periodicBillListSortKey
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
@@ -43,6 +45,8 @@ data class PeriodicRow(
     val countsAsDue: Boolean,
     /** 排序：最近一个未还期还款日 */
     val nextDueDate: LocalDate?,
+    /** 排序：已结清或未出账时的下期出账日 */
+    val nextBillingDate: LocalDate?,
     val overdueDays: Int,
 )
 
@@ -66,11 +70,9 @@ class PeriodicListViewModel @Inject constructor(
             val rows = details.map { toRow(it, today) }
             PeriodicListUiState(
                 loading = false,
-                // 逾期优先，其余按最近还款日升序（与信用卡账单同口径）
-                active = rows.filter { !it.archived }.sortedWith(
-                    compareBy<PeriodicRow> { if (it.overdueDays > 0) 0 else 1 }
-                        .thenBy { it.nextDueDate ?: LocalDate.MAX }
-                ),
+                active = BillListSorting.sort(rows.filter { !it.archived }) {
+                    periodicBillListSortKey(it.state, it.nextDueDate, it.nextBillingDate)
+                },
                 archived = rows.filter { it.archived },
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PeriodicListUiState())
@@ -186,6 +188,7 @@ class PeriodicListViewModel @Inject constructor(
             archived = bill.isArchived,
             countsAsDue = status.countsAsDue,
             nextDueDate = status.nearestUnpaidDue,
+            nextBillingDate = status.nextBillingDate,
             overdueDays = status.overdueDays,
         )
     }

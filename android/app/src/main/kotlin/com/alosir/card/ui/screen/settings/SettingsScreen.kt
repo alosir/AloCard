@@ -282,35 +282,43 @@ fun SettingsScreen(
                 SectionTitle("数据")
                 SettingsRow(
                     title = "号段表快照",
-                    hint = ui.binSnapshot ?: "未知",
+                    value = ui.binSnapshot ?: "未知",
                     onClick = onBinTable,
-                )
-                HintText(
-                    "号段识别银行仅供参考，识别不到或有误可自行修改",
-                    Modifier.padding(top = 4.dp),
                 )
                 SettingsRow(
                     title = "图标库",
                     hint = "内置银行图标与自定义图标",
                     onClick = onIconLibrary,
                 )
-                KeyValueRow("数据位置", "仅本机")
-                HintText(
-                    "本APP无需账号，数据不上网，本机加密存储",
-                    Modifier.padding(top = 4.dp),
+                SettingsRow(
+                    title = "数据位置",
+                    value = "仅本机",
+                    hint = "本APP无需账号，数据不上网，本机加密存储",
                 )
             }
             Section {
                 SectionTitle("关于")
                 KeyValueRow("版本", viewModel.versionName)
                 SettingsRow(
-                    title = "项目",
-                    hint = "GitHub 开源仓库（系统浏览器打开）",
+                    title = "项目开源",
+                    value = "github.com/alosir/AloCard",
                     onClick = {
                         context.startActivity(
                             android.content.Intent(
                                 android.content.Intent.ACTION_VIEW,
                                 android.net.Uri.parse("https://github.com/alosir/AloCard"),
+                            )
+                        )
+                    },
+                )
+                SettingsRow(
+                    title = "官网地址",
+                    value = "card.alosir.com",
+                    onClick = {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://card.alosir.com"),
                             )
                         )
                     },
@@ -542,14 +550,28 @@ private fun ChangelogContent(markdown: String) {
 }
 
 @Composable
-private fun SettingsRow(title: String, hint: String = "", onClick: () -> Unit) {
+private fun SettingsRow(
+    title: String,
+    hint: String = "",
+    value: String? = null,
+    onClick: (() -> Unit)? = null,
+) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier)
             .padding(vertical = 8.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (value != null) {
+                Spacer(Modifier.weight(1f))
+                HintText(value, Modifier.padding(start = 16.dp))
+            }
+        }
         if (hint.isNotEmpty()) HintText(hint)
     }
 }

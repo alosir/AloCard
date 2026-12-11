@@ -37,7 +37,7 @@ import com.alosir.card.ui.theme.tabColorFor
 
 /**
  * 周期账列表（账单页「周期账」分段）。
- * 进行中按最近还款日升序（逾期优先）在上；已完结置灰折叠在末尾（Q21）。
+ * 进行中待还/待录入按还款日升序，已结清/未出账按下期出账日升序；已完结置灰折叠在末尾（Q21）。
  */
 @Composable
 fun PeriodicListContent(

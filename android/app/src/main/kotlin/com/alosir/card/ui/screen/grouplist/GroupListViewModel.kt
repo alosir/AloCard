@@ -2,11 +2,13 @@ package com.alosir.card.ui.screen.grouplist
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.alosir.card.domain.BillListSorting
 import com.alosir.card.domain.DateEngine
 import com.alosir.card.domain.repository.BillingGroupRepository
 import com.alosir.card.domain.repository.SettingsRepository
 import com.alosir.card.ui.components.BillState
 import com.alosir.card.ui.components.DueState
+import com.alosir.card.ui.screen.creditBillListSortKey
 import com.alosir.card.ui.theme.TabHue
 import com.alosir.card.ui.theme.tabHueFor
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -113,18 +115,11 @@ class GroupListViewModel @Inject constructor(
                     nextBillDate = DateEngine.nextBillingDate(billDay, today),
                 )
             }
-            // 排序：状态优先（已逾期 > 待还款/待录入 > 已结清），类内再按还款日升序
             GroupListUiState(
                 loading = false,
-                rows = rows.sortedWith(
-                    compareBy<BankBillRow> {
-                        when {
-                            it.dueState == DueState.OVERDUE -> 0
-                            it.billState == BillState.SETTLED -> 2
-                            else -> 1
-                        }
-                    }.thenBy { it.dueDate },
-                ),
+                rows = BillListSorting.sort(rows) {
+                    creditBillListSortKey(it.billState, it.dueDate, it.nextBillDate)
+                },
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GroupListUiState())
 }
