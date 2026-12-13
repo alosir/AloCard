@@ -9,15 +9,18 @@
  *   node android/run-jvm-tests.js compile
  *   node android/run-jvm-tests.js test
  *
- * 注意：下方 LIB / JAVA 路径为本机示例，换机需调整。
+ * 可通过 KOTLIN_LIB_DIR 与 JAVA_HOME 覆盖 Kotlin 库目录和 Java 路径。
  */
 const { spawnSync } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname);
-const LIB = 'C:/Users/白泽/.workbuddy/binaries/kotlin/lib';
-const JAVA = 'C:/Program Files/Java/jdk-26/bin/java.exe';
+const LIB = process.env.KOTLIN_LIB_DIR || path.join(os.homedir(), '.workbuddy', 'binaries', 'kotlin', 'lib');
+const JAVA = process.env.JAVA_HOME
+  ? path.join(process.env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java')
+  : 'java';
 
 const COMPILER_CP = [
   `${LIB}/kotlin-compiler-2.2.0.jar`,

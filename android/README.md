@@ -23,6 +23,7 @@ node android/run-jvm-tests.js test
 ```
 
 `run-jvm-tests.js` 只编译不依赖 Android API 的 `domain/` 代码，可在没有 Android SDK 的环境运行核心规则测试。
+Kotlin 库默认读取用户目录下的 `.workbuddy/binaries/kotlin/lib`，可用 `KOTLIN_LIB_DIR` 覆盖；Java 默认使用 `PATH`，也可用 `JAVA_HOME` 指定。
 
 ## 目录结构
 
